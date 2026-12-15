@@ -8,3 +8,4 @@ bot/out/
 .cache/
 *.tsbuildinfo
 .DS_Store
+.vercel

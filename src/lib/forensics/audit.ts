@@ -64,8 +64,8 @@ function summarizeWalletHistory(
   const marketRedeems = new Map<string, number>();
 
   for (const row of activity) {
-    const cid = (row.conditionId || "").toLowerCase();
-    const rawTs = row.timestamp ?? row.createdAt;
+    const cid = (row.condition_id || row.conditionId || "").toLowerCase();
+    const rawTs = row.timestamp ?? row.created_at ?? row.createdAt;
     const ts =
       typeof rawTs === "number"
         ? rawTs > 1e12
@@ -76,7 +76,7 @@ function summarizeWalletHistory(
         : focalFirstBuyMs;
     if (ts > 0 && ts < earliestTs) earliestTs = ts;
 
-    const usdc = Number(row.usdcSize ?? row.amount ?? 0) || 0;
+    const usdc = Number(row.usdc_size ?? row.usdcSize ?? row.amount ?? 0) || 0;
     const type = String(row.type || "TRADE").toUpperCase();
     if (cid && cid !== focalCid) {
       if (ts < focalFirstBuyMs) priorMarkets.add(cid);
@@ -144,13 +144,17 @@ export async function runLiveAudit(rawInput: string): Promise<AuditDossier> {
         const activity = await fetchWalletActivity(parsed.value);
         // Find largest/most recent trade conditionId for this wallet
         const tradeRows = activity
-          .filter((a) => Boolean(a.conditionId) && String(a.type || "TRADE").toUpperCase() === "TRADE")
+          .filter(
+            (a) =>
+              Boolean(a.condition_id || a.conditionId) &&
+              String(a.type || "TRADE").toUpperCase() === "TRADE"
+          )
           .sort(
             (a, b) =>
-              (Number(b.usdcSize ?? b.amount ?? 0) || 0) -
-              (Number(a.usdcSize ?? a.amount ?? 0) || 0)
+              (Number(b.usdc_size ?? b.usdcSize ?? b.amount ?? 0) || 0) -
+              (Number(a.usdc_size ?? a.usdcSize ?? a.amount ?? 0) || 0)
           );
-        const topCid = tradeRows[0]?.conditionId;
+        const topCid = tradeRows[0]?.condition_id || tradeRows[0]?.conditionId;
         if (!topCid) {
           throw new Error(`No Polymarket trade activity found for wallet ${truncAddr(parsed.value)}`);
         }

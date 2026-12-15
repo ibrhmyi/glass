@@ -119,6 +119,7 @@ export interface GammaEventRaw {
 
 export interface RawTrade {
   proxyWallet?: string;
+  proxy_wallet?: string;
   wallet?: string;
   user?: string;
   maker?: string;
@@ -127,14 +128,20 @@ export interface RawTrade {
   price?: number | string;
   size?: number | string;
   usdcSize?: number | string;
+  usdc_size?: number | string;
   amount?: number | string;
   timestamp?: number | string;
   createdAt?: string;
+  created_at?: string;
   outcome?: string;
   outcomeIndex?: number | string;
+  outcome_index?: number | string;
   conditionId?: string;
+  condition_id?: string;
   transactionHash?: string;
+  transaction_hash?: string;
   isTaker?: boolean;
+  is_taker?: boolean;
   type?: string;
 }
 
@@ -395,20 +402,32 @@ export function reconstructEconPositions(trades: RawTrade[]): EconWalletPosition
   const byWallet = new Map<string, Map<number, SideAgg>>();
 
   for (const t of trades) {
-    const wallet = (t.proxyWallet || t.wallet || t.user || t.taker || "").toLowerCase();
+    const wallet = (
+      t.proxy_wallet ||
+      t.proxyWallet ||
+      t.wallet ||
+      t.user ||
+      t.taker ||
+      ""
+    ).toLowerCase();
     if (!wallet || !wallet.startsWith("0x")) continue;
     const price = Number(t.price ?? 0);
     const size = Number(t.size ?? 0);
-    const usdc = Number(t.usdcSize ?? (size > 0 && price > 0 ? size * price : t.amount ?? 0));
+    const usdc = Number(
+      t.usdc_size ??
+        t.usdcSize ??
+        (size > 0 && price > 0 ? size * price : t.amount ?? 0)
+    );
     if (!Number.isFinite(price) || price <= 0 || price >= 1 || !Number.isFinite(usdc) || usdc <= 0) {
       continue;
     }
     const shares = size > 0 ? size : usdc / price;
-    const ts = parseTimestampMs(t.timestamp ?? t.createdAt);
+    const ts = parseTimestampMs(t.timestamp ?? t.created_at ?? t.createdAt);
     const side: "BUY" | "SELL" = String(t.side || "BUY").toUpperCase() === "SELL" ? "SELL" : "BUY";
+    const rawOutcomeIdx = t.outcome_index ?? t.outcomeIndex;
     const outcomeIndex =
-      t.outcomeIndex !== undefined && t.outcomeIndex !== null
-        ? Number(t.outcomeIndex)
+      rawOutcomeIdx !== undefined && rawOutcomeIdx !== null
+        ? Number(rawOutcomeIdx)
         : String(t.outcome || "YES").toUpperCase() === "NO"
         ? 1
         : 0;
@@ -439,7 +458,7 @@ export function reconstructEconPositions(trades: RawTrade[]): EconWalletPosition
     }
 
     agg.totalCount++;
-    if (t.isTaker !== false) agg.takerCount++;
+    if (t.is_taker !== false && t.isTaker !== false) agg.takerCount++;
     if (side === "BUY") {
       agg.buyShares += shares;
       agg.buyCost += usdc;

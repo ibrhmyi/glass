@@ -38,9 +38,9 @@ test("Gate 2: Economic-view netting strips full-set market-maker arbitrage and d
     // Market maker buying equal YES and NO shares -> should be neutralized!
     { proxyWallet: "0x1111111111111111111111111111111111111111", side: "BUY", outcomeIndex: 0, outcome: "YES", price: 0.48, size: 100000, timestamp: now - 3600_000 },
     { proxyWallet: "0x1111111111111111111111111111111111111111", side: "BUY", outcomeIndex: 1, outcome: "NO", price: 0.51, size: 100000, timestamp: now - 3590_000 },
-    // Directional conviction whale averaging UP >= 1.5x (12c -> 22c)
-    { proxyWallet: "0x2222222222222222222222222222222222222222", side: "BUY", outcomeIndex: 0, outcome: "YES", price: 0.12, size: 150000, timestamp: now - 3000_000 },
-    { proxyWallet: "0x2222222222222222222222222222222222222222", side: "BUY", outcomeIndex: 0, outcome: "YES", price: 0.22, size: 100000, timestamp: now - 2000_000 },
+    // Directional conviction whale averaging UP >= 1.5x (12c -> 22c) using Data API v2 snake_case fields
+    { proxy_wallet: "0x2222222222222222222222222222222222222222", side: "BUY", outcome_index: 0, outcome: "YES", price: 0.12, size: 150000, timestamp: now - 3000_000 },
+    { proxy_wallet: "0x2222222222222222222222222222222222222222", side: "BUY", outcome_index: 0, outcome: "YES", price: 0.22, size: 100000, timestamp: now - 2000_000 },
   ];
 
   const pos = reconstructEconPositions(trades);
