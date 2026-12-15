@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { loadPmitKernel, queryPmitKernel } from "../src/lib/kernel";
+import { loadPmitKernel, lookupKnownPmitWallet, queryPmitKernel } from "../src/lib/kernel";
+import { loadPmitReplays } from "../src/lib/forensics/dossiers";
+import { generateXCopy } from "../src/lib/xCopy";
 
 test("Gate 1: PMIT v2.0.0 compiled artifacts exist, meet size budgets, and match exact ground-truth counts", () => {
   const dataDir = path.join(process.cwd(), "public", "data");
@@ -94,5 +96,39 @@ test("Gate 1: Empirical FDR & k-NN twin lookup runs deterministically in < 5ms p
       lastResult.nearestTwins[i].distance >= lastResult.nearestTwins[i - 1].distance,
       "Twins must be sorted by L2 distance"
     );
+  }
+
+  // Case diversity & veteran trader realism check (<= 2 twins per caseId)
+  const vetRes = queryPmitKernel(
+    {
+      directionalCostUsdc: 11830,
+      vwapPrice: 0.281,
+      accountAgeDays: 1074,
+      nPriorMarkets: 17,
+      takerShare: 1.0,
+      focalShareOfLifetimeVolume: 0.35,
+      marketVolumeUsdc: 4_730_000,
+    },
+    kernel
+  );
+  const caseFreq = new Map<string, number>();
+  for (const tw of vetRes.nearestTwins) {
+    caseFreq.set(tw.caseId, (caseFreq.get(tw.caseId) || 0) + 1);
+  }
+  for (const [cid, count] of caseFreq.entries()) {
+    assert.ok(count <= 2, `Case ${cid} exceeded diversity cap (${count} > 2)`);
+  }
+
+  // Known PMIT wallet registry instant lookup
+  const maduroHits = lookupKnownPmitWallet("0x31a56e9e690c621ed21de08cb559e9524cdb8ed9");
+  assert.ok(maduroHits.some((m) => m.caseId === "maduro-2026-01"));
+
+  // Standard 280-char X compliance check (0 URLs, 0 emojis, <= 280 chars)
+  const replays = loadPmitReplays();
+  for (const r of replays) {
+    const copy = generateXCopy(r);
+    assert.ok(copy.replySniper280.length <= 280, `replySniper280 exceeded 280 chars (${copy.replySniper280.length})`);
+    assert.ok(copy.dailyFlagship280.length <= 280, `dailyFlagship280 exceeded 280 chars (${copy.dailyFlagship280.length})`);
+    assert.doesNotMatch(copy.dailyFlagship280, /https?:\/\/|iyildiz\.me/i);
   }
 });

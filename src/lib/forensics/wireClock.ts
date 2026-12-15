@@ -202,31 +202,43 @@ export async function checkWireClock(
     };
   }
 
-  // Earliest headline before firstBuy within 6h indicates potential post-wire latency arbitrage
-  const preBuyWindow = matched.filter(
-    (h) => h.ts <= firstBuyTsMs && firstBuyTsMs - h.ts <= 6 * 3600_000
+  // Breaking wire window: headline published 0..240m (4h) BEFORE firstBuy -> POST_WIRE latency arbitrage
+  const preBuyBreaking = matched.filter(
+    (h) => h.ts <= firstBuyTsMs && firstBuyTsMs - h.ts <= 4 * 3600_000
   );
-  if (preBuyWindow.length > 0) {
-    const earliest = preBuyWindow[0];
+  if (preBuyBreaking.length > 0) {
+    const earliest = preBuyBreaking[0];
     const lagMinutes = Math.round((firstBuyTsMs - earliest.ts) / 60_000);
     return {
       wireTs: earliest.ts,
       wireUtc: earliest.utc,
-      leadLagMinutes: lagMinutes, // positive = bought AFTER wire broke
+      leadLagMinutes: lagMinutes,
       status: "POST_WIRE",
       headlines: matched.slice(0, 5),
     };
   }
 
-  // Otherwise check if headlines broke after firstBuy
+  // Headlines breaking AFTER firstBuy -> PRE_WIRE
   const postBuy = matched.filter((h) => h.ts > firstBuyTsMs);
-  const anchor = postBuy[0] || matched[0];
-  const leadLagMinutes = Math.round((firstBuyTsMs - anchor.ts) / 60_000); // negative = bought BEFORE wire
+  if (postBuy.length > 0) {
+    const anchor = postBuy[0];
+    const leadLagMinutes = Math.round((firstBuyTsMs - anchor.ts) / 60_000);
+    return {
+      wireTs: anchor.ts,
+      wireUtc: anchor.utc,
+      leadLagMinutes,
+      status: "PRE_WIRE",
+      headlines: matched.slice(0, 5),
+    };
+  }
+
+  // Older pre-buy coverage (> 4h before entry) is ongoing background context, not breaking-wire latency
+  const bgAnchor = matched[matched.length - 1];
   return {
-    wireTs: anchor.ts,
-    wireUtc: anchor.utc,
-    leadLagMinutes,
-    status: leadLagMinutes <= 0 ? "PRE_WIRE" : "POST_WIRE",
+    wireTs: bgAnchor.ts,
+    wireUtc: bgAnchor.utc,
+    leadLagMinutes: Math.round((firstBuyTsMs - bgAnchor.ts) / 60_000),
+    status: "BACKGROUND_CONTEXT",
     headlines: matched.slice(0, 5),
   };
 }

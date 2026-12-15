@@ -139,7 +139,39 @@
     border-block-end: 1px solid var(--gl-rule);
     padding-block: 14px;
     position: relative;
-    overflow: hidden;
+  }
+
+  .gl-search-dropdown {
+    margin-block-start: 10px;
+    border-block-start: 1px solid var(--gl-rule);
+    display: flex;
+    flex-direction: column;
+  }
+
+  .gl-search-item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 6px;
+    border-block-end: 1px solid var(--gl-rule);
+    text-align: start;
+    transition: background-color 100ms ease;
+  }
+
+  .gl-search-item:hover {
+    background-color: var(--gl-surface-elevated);
+  }
+
+  .gl-twin-row {
+    cursor: pointer;
+    transition: background-color 100ms ease;
+  }
+
+  .gl-twin-row:hover,
+  .gl-twin-row[data-active="true"] {
+    background-color: var(--gl-surface-elevated);
   }
 
   .gl-command-form {

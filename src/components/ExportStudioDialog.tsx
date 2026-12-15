@@ -19,6 +19,7 @@ export function ExportStudioDialog({ open, onClose, dossier, cloud }: Props) {
   const previewCanvasRef = useRef<HTMLCanvasElement>(null);
   const [aspect, setAspect] = useState<"16:9" | "4:5">("16:9");
   const [copyTab, setCopyTab] = useState<CopyTab>("reply");
+  const [compact280, setCompact280] = useState(true);
   const [copied, setCopied] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
   const [recordProgress, setRecordProgress] = useState(0);
@@ -69,9 +70,13 @@ export function ExportStudioDialog({ open, onClose, dossier, cloud }: Props) {
 
   const activeCopyText =
     copyTab === "reply"
-      ? xCopy.replySniper
+      ? compact280
+        ? xCopy.replySniper280
+        : xCopy.replySniper
       : copyTab === "flagship"
-      ? xCopy.dailyFlagshipMain
+      ? compact280
+        ? xCopy.dailyFlagship280
+        : xCopy.dailyFlagshipMain
       : xCopy.selfReplyPermalink;
 
   const handleCopyText = async () => {
@@ -266,39 +271,74 @@ export function ExportStudioDialog({ open, onClose, dossier, cloud }: Props) {
 
         {/* Right: Algorithm-Engineered X Copy Tabs */}
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <div style={{ display: "flex", gap: 14, borderBottom: "1px solid var(--gl-rule)", paddingBottom: 8 }}>
-            <button
-              type="button"
-              className="gl-tab-btn"
-              aria-selected={copyTab === "reply"}
-              onClick={() => setCopyTab("reply")}
-            >
-              1. REPLY SNIPER
-            </button>
-            <button
-              type="button"
-              className="gl-tab-btn"
-              aria-selected={copyTab === "flagship"}
-              onClick={() => setCopyTab("flagship")}
-            >
-              2. DAILY MAIN (NO LINK)
-            </button>
-            <button
-              type="button"
-              className="gl-tab-btn"
-              aria-selected={copyTab === "permalink"}
-              onClick={() => setCopyTab("permalink")}
-            >
-              3. SELF-REPLY #2
-            </button>
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8, borderBottom: "1px solid var(--gl-rule)", paddingBottom: 8 }}>
+            <div style={{ display: "flex", gap: 14 }}>
+              <button
+                type="button"
+                className="gl-tab-btn"
+                aria-selected={copyTab === "reply"}
+                onClick={() => setCopyTab("reply")}
+              >
+                1. REPLY SNIPER
+              </button>
+              <button
+                type="button"
+                className="gl-tab-btn"
+                aria-selected={copyTab === "flagship"}
+                onClick={() => setCopyTab("flagship")}
+              >
+                2. DAILY MAIN
+              </button>
+              <button
+                type="button"
+                className="gl-tab-btn"
+                aria-selected={copyTab === "permalink"}
+                onClick={() => setCopyTab("permalink")}
+              >
+                3. SELF-REPLY #2
+              </button>
+            </div>
+            {copyTab !== "permalink" && (
+              <div style={{ display: "flex", gap: 4 }}>
+                <button
+                  type="button"
+                  className="gl-btn-ghost"
+                  data-active={compact280}
+                  onClick={() => setCompact280(true)}
+                >
+                  &le;280C
+                </button>
+                <button
+                  type="button"
+                  className="gl-btn-ghost"
+                  data-active={!compact280}
+                  onClick={() => setCompact280(false)}
+                >
+                  LONG
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="gl-copy-box">{activeCopyText}</div>
 
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-            <span className="gl-micro" style={{ color: "var(--gl-faint)" }}>
-              {activeCopyText.length} CHARS · ZERO EMOJIS ·{" "}
-              {copyTab === "permalink" ? "DEEP PERMALINK" : "ZERO EXTERNAL URLS"}
+            <span
+              className="gl-micro"
+              style={{
+                color:
+                  copyTab !== "permalink" && activeCopyText.length > 280
+                    ? "var(--gl-signal-cluster)"
+                    : "var(--gl-faint)",
+              }}
+            >
+              {activeCopyText.length} CHARS
+              {copyTab !== "permalink"
+                ? activeCopyText.length <= 280
+                  ? " (STANDARD X OK)"
+                  : " (X PREMIUM)"
+                : " · DEEP PERMALINK"}{" "}
+              · ZERO EMOJIS
             </span>
             <button type="button" className="gl-btn" onClick={handleCopyText}>
               {copied === "COPY_OK" ? "COPIED" : "COPY TEXT"}

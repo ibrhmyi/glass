@@ -484,19 +484,25 @@ def main() -> None:
             r["lvs"] if r["lvs"] is not None else 0.65,
         ]
 
-    # Include ALL deduplicated E1-E4 alleged positions (capped per huge case to <= 35 so twins stay diverse!)
+    # Include deduplicated E1-E4 alleged positions (capped at <= 12 per case so no giant case hijacks k-NN twins!)
     alg_by_case: dict[str, list[dict[str, Any]]] = collections.defaultdict(list)
     for r in rec_alleged:
         alg_by_case[r["case_id"]].append(r)
     knn_alleged: list[dict[str, Any]] = []
     for cid, rows in sorted(alg_by_case.items()):
         rows_sorted = sorted(rows, key=lambda x: -x["usdc"])
-        knn_alleged.extend(rows_sorted[:30])
+        knn_alleged.extend(rows_sorted[:12])
 
-    # Stratified sample of lookalike losers (500), cleared lookalikes (120), placebo winners (all 176), controls (220)
+    # Stratified sample across ALL ages & sizes:
+    # - 360 lookalike losers (fresh accounts)
+    # - 90 cleared case lookalikes
+    # - 140 placebo pure-luck winners
+    # - 320 control_same_side (covers veteran traders, ages 30d-1500d, real n_prior_markets!)
+    # - 320 control_other_side (covers veteran losing traders so veteran audits match realistic losers too!)
     ll_recs = [r for r in rec_hn if r["kind"] == "lookalike_loser"]
     cl_recs = [r for r in rec_hn if r["kind"] == "cleared_lookalike"]
     pw_recs = [r for r in rec_hn if r["kind"] == "placebo_winner"]
+    ctrl_other_losers = [r for r in rec_ctrl_other if not r["won"]]
 
     def stratified_sample(rows: list[dict[str, Any]], k: int) -> list[dict[str, Any]]:
         if len(rows) <= k:
@@ -516,10 +522,11 @@ def main() -> None:
 
     knn_pool = (
         knn_alleged
-        + stratified_sample(ll_recs, 500)
-        + stratified_sample(cl_recs, 120)
-        + pw_recs
-        + stratified_sample(rec_ctrl_same, 220)
+        + stratified_sample(ll_recs, 360)
+        + stratified_sample(cl_recs, 90)
+        + stratified_sample(pw_recs, 140)
+        + stratified_sample(rec_ctrl_same, 320)
+        + stratified_sample(ctrl_other_losers, 320)
     )
 
     # Compute scaler mean & std on knn_pool
@@ -1408,6 +1415,37 @@ def main() -> None:
     print(
         f"[compile_pmit_kernel] Wrote {replays_path} "
         f"({os.path.getsize(replays_path) / 1024:.1f} KB, {len(replays)} historical dossiers)"
+    )
+
+    # ------------------------------------------------------------------
+    # 4. Compile pmit_known_wallets.json (instant lookup for any wallet ever in a PMIT case)
+    # ------------------------------------------------------------------
+    known_map: dict[str, list[dict[str, Any]]] = collections.defaultdict(list)
+    seen_wc: set[tuple[str, str]] = set()
+    for r in alleged_dedup:
+        w = r["wallet"].lower()
+        cid = r["case_id"]
+        if not w or (w, cid) in seen_wc:
+            continue
+        seen_wc.add((w, cid))
+        cm = cases_by_id.get(cid, {})
+        known_map[w].append(
+            {
+                "caseId": cid,
+                "caseTitle": cm.get("title") or cid,
+                "grade": cm.get("case_grade") or "E4",
+                "outcome": cm.get("investigation_outcome") or "documented",
+                "costUsdc": round(safe_float(r.get("directional_cost_usdc_pre") or r.get("pre_buy_usdc"), 0.0) or 0.0, 2),
+                "won": safe_bool(r.get("won_post")),
+            }
+        )
+
+    known_path = os.path.join(OUT_DIR, "pmit_known_wallets.json")
+    with open(known_path, "w", encoding="utf-8") as f:
+        json.dump(known_map, f, separators=(",", ":"))
+    print(
+        f"[compile_pmit_kernel] Wrote {known_path} "
+        f"({os.path.getsize(known_path) / 1024:.1f} KB, {len(known_map)} unique documented wallets)"
     )
 
 

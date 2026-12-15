@@ -506,8 +506,8 @@ export async function tracePolygonFundingConstellation(
         }
       }
 
-      // Include up to 3 top co-directional peer buyers (unlinked) so users see market context visually
-      for (const p of peers.slice(0, 3)) {
+      // Include up to 4 top co-directional peer buyers; add behavioral sync_entry edges if entering within <= 15m
+      for (const p of peers.slice(0, 4)) {
         const pw = p.wallet.toLowerCase();
         if (!nodes.has(pw)) {
           nodes.set(pw, {
@@ -516,6 +516,24 @@ export async function tracePolygonFundingConstellation(
             kind: "peer",
             usdc: Math.round(p.directionalCostUsdc * 100) / 100,
             capped: false,
+          });
+        }
+        const entryDeltaMin = Math.round(
+          Math.abs(focalFirstBuyTsMs - p.firstBuyTsMs) / 60_000
+        );
+        const alreadyLinked = edges.some(
+          (e) =>
+            (e.src === focal && e.dst === pw) || (e.src === pw && e.dst === focal)
+        );
+        if (!alreadyLinked && entryDeltaMin <= 15) {
+          edges.push({
+            src: focal,
+            dst: pw,
+            kind: "sync_orderbook_entry",
+            amountUsd: Math.round(p.directionalCostUsdc * 100) / 100,
+            ts: p.firstBuyTsMs,
+            tx: "",
+            syncDeltaMinutes: entryDeltaMin,
           });
         }
       }

@@ -165,13 +165,15 @@ async function cmdPublish(): Promise<void> {
 
   fs.mkdirSync(outDir, { recursive: true });
   const copy = generateXCopy(dossier);
-  assertMainPostCompliance(copy.dailyFlagshipMain);
+  const useLongForm = hasFlag("--long-form");
+  const mainPostText = useLongForm ? copy.dailyFlagshipMain : copy.dailyFlagship280;
+  assertMainPostCompliance(mainPostText);
 
   const mainTxtPath = path.join(outDir, "tweet_main.txt");
   const replyTxtPath = path.join(outDir, "tweet_self_reply.txt");
   const dossierJsonPath = path.join(outDir, "dossier.json");
 
-  fs.writeFileSync(mainTxtPath, copy.dailyFlagshipMain + "\n", "utf-8");
+  fs.writeFileSync(mainTxtPath, mainPostText + "\n", "utf-8");
   fs.writeFileSync(replyTxtPath, copy.selfReplyPermalink + "\n", "utf-8");
   fs.writeFileSync(dossierJsonPath, JSON.stringify(dossier, null, 2), "utf-8");
 
@@ -198,7 +200,7 @@ async function cmdPublish(): Promise<void> {
       { artifact: "tweet_self_reply.txt", exists: true, bytes: fs.statSync(replyTxtPath).size },
       { artifact: "dossier.json", exists: true, bytes: fs.statSync(dossierJsonPath).size },
     ]);
-    console.log("--- MAIN POST (0 URLs, 0 EMOJIS) ---\n" + copy.dailyFlagshipMain);
+    console.log("--- MAIN POST (0 URLs, 0 EMOJIS, <=280C) ---\n" + mainPostText);
     console.log("\n--- SELF-REPLY #2 (PERMALINK) ---\n" + copy.selfReplyPermalink + "\n");
     return;
   }
@@ -211,7 +213,7 @@ async function cmdPublish(): Promise<void> {
   console.log(`[glass:publish] Uploading video.mp4 & publishing X thread for ${dossier.id}...`);
   const { mainTweetId, replyTweetId } = await publishNativeVideoThread({
     videoPath,
-    tweetMain: copy.dailyFlagshipMain,
+    tweetMain: mainPostText,
     tweetSelfReply: copy.selfReplyPermalink,
     replyDelaySec,
     creds,

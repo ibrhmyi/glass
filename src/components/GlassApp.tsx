@@ -65,8 +65,37 @@ export function GlassApp({ initialDossier, initialReplays, isPermalinkView }: Pr
   const [studioOpen, setStudioOpen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [highlightedWallet, setHighlightedWallet] = useState<string | null>(null);
+  const [highlightedTwinWallet, setHighlightedTwinWallet] = useState<string | null>(null);
+  const [botView, setBotView] = useState(false);
+  const [focalOnlyTape, setFocalOnlyTape] = useState(false);
+  const [searchResults, setSearchResults] = useState<
+    Array<{ id: string; query: string; title: string; subtitle: string; source: string }>
+  >([]);
 
   const inputRef = useRef<HTMLInputElement>(null);
+
+  // Debounced Gamma + PMIT keyword autocomplete when user types non-URL/non-0x text
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (
+      trimmed.length < 2 ||
+      trimmed.startsWith("http") ||
+      trimmed.startsWith("0x") ||
+      trimmed.includes("polymarket.com")
+    ) {
+      setSearchResults([]);
+      return;
+    }
+    const timer = setTimeout(() => {
+      fetch(apiUrl(`/search?q=${encodeURIComponent(trimmed)}`))
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d?.results) setSearchResults(d.results);
+        })
+        .catch(() => {});
+    }, 240);
+    return () => clearTimeout(timer);
+  }, [query]);
 
   // Keep browser address bar synced with active dossier permalink
   const syncUrlToDossier = useCallback((id: string) => {
@@ -141,12 +170,15 @@ export function GlassApp({ initialDossier, initialReplays, isPermalinkView }: Pr
         setPlaying(false);
         setErrorMsg(null);
         setHighlightedWallet(null);
+        setHighlightedTwinWallet(null);
+        setSearchResults([]);
         if (shouldSyncUrl) syncUrlToDossier(localReplay.id);
         return;
       }
 
       setLoading(true);
       setErrorMsg(null);
+      setSearchResults([]);
       try {
         const res = await fetch(apiUrl(`/audit?q=${encodeURIComponent(trimmed)}`));
         const json = await res.json();
@@ -158,6 +190,7 @@ export function GlassApp({ initialDossier, initialReplays, isPermalinkView }: Pr
         setScrub01(0);
         setPlaying(true);
         setHighlightedWallet(null);
+        setHighlightedTwinWallet(null);
         if (shouldSyncUrl) syncUrlToDossier(nextDossier.id);
       } catch (err) {
         setErrorMsg(err instanceof Error ? err.message : "Could not complete live audit");
@@ -345,13 +378,34 @@ export function GlassApp({ initialDossier, initialReplays, isPermalinkView }: Pr
                 setTimeout(() => runAudit(pasted), 30);
               }
             }}
-            placeholder="Paste Polymarket URL, condition ID, or 0x wallet (or 'conditionId 0xwallet')... [/]"
-            aria-label="Polymarket URL, condition ID, or Polygon wallet address"
+            placeholder='Search any topic ("Iran", "Fed", "Anthropic") or paste Polymarket URL / 0x wallet... [/]'
+            aria-label="Search Polymarket topics or paste URL, condition ID, or Polygon wallet address"
           />
           <button type="submit" className="gl-btn" disabled={loading || !query.trim()}>
             {loading ? "AUDITING..." : "AUDIT"}
           </button>
         </form>
+        {searchResults.length > 0 && (
+          <div className="gl-search-dropdown" role="listbox" aria-label="Search results">
+            {searchResults.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className="gl-search-item"
+                onClick={() => {
+                  setQuery("");
+                  setSearchResults([]);
+                  runAudit(item.query);
+                }}
+              >
+                <span className="text-ink" style={{ fontSize: 12, fontWeight: 500 }}>
+                  {item.title}
+                </span>
+                <span className="gl-micro">{item.subtitle}</span>
+              </button>
+            ))}
+          </div>
+        )}
         {errorMsg && (
           <div
             className="gl-micro text-loss"
@@ -496,6 +550,12 @@ export function GlassApp({ initialDossier, initialReplays, isPermalinkView }: Pr
             {dossier.verdict.isClearedCase && (
               <span className="gl-tag">PMIT CLEARED ANALYST CASE</span>
             )}
+            {dossier.focal.knownPmitMatches && dossier.focal.knownPmitMatches.length > 0 && (
+              <span className="gl-tag gl-tag-cluster">
+                PMIT REGISTRY MATCH:{" "}
+                {dossier.focal.knownPmitMatches.map((m) => `${m.caseId} (${m.grade})`).join(", ")}
+              </span>
+            )}
             <span className="gl-micro tabular">
               {dossier.market.category.toUpperCase()} · VOL {fmtUsd(dossier.market.volumeUsdc)}
               {dossier.market.ladderRungs > 1
@@ -612,12 +672,16 @@ export function GlassApp({ initialDossier, initialReplays, isPermalinkView }: Pr
               ? "PRE-WIRE"
               : dossier.wireClock.status === "POST_WIRE"
               ? "POST-WIRE"
+              : dossier.wireClock.status === "BACKGROUND_CONTEXT"
+              ? "CONTEXT"
               : "NO WIRE"}
           </span>
           <span className="gl-stat-sub">
             {dossier.graph.cappedHubs} CAPPED HUB(S)
             {dossier.wireClock.leadLagMinutes !== null
-              ? ` · ${fmtDeltaMin(dossier.wireClock.leadLagMinutes)}`
+              ? dossier.wireClock.status === "BACKGROUND_CONTEXT"
+                ? ` · BG NEWS ${Math.round(dossier.wireClock.leadLagMinutes / 60)}H PRIOR`
+                : ` · ${fmtDeltaMin(dossier.wireClock.leadLagMinutes)}`
               : ""}
           </span>
         </div>
@@ -628,29 +692,41 @@ export function GlassApp({ initialDossier, initialReplays, isPermalinkView }: Pr
         <strong>Empirical summary:</strong> {dossier.verdict.summary}
       </section>
 
-      {/* Wallet Open Portfolio & Burner Detector (when available on live audits) */}
+      {/* Wallet Open Portfolio & Burner Concentration Strip */}
       {dossier.walletPortfolio && (
         <section className="gl-substrip" aria-label="Wallet open portfolio context">
           <span className="gl-micro text-ink">
-            WALLET PORTFOLIO ({dossier.focal.walletShort}):
+            WALLET PROFILE ({dossier.focal.walletShort}):
           </span>
           <span className="gl-tag tabular">
-            {dossier.walletPortfolio.openPositionsCount} OPEN POSITIONS
+            {dossier.walletPortfolio.openPositionsCount} OPEN POS
           </span>
           <span className="gl-tag tabular">
-            TOTAL VALUE {fmtUsd(dossier.walletPortfolio.totalPortfolioValueUsdc)}
+            CONCENTRATION {Math.round(dossier.focal.focalShareOfLifetimeVolume * 100)}% OF LIFETIME
           </span>
-          <span
-            className={`gl-tag tabular ${
-              dossier.walletPortfolio.totalUnrealizedPnlUsdc < 0 ? "gl-tag-loss" : ""
-            }`}
-          >
-            UNREALIZED PNL {dossier.walletPortfolio.totalUnrealizedPnlUsdc >= 0 ? "+" : ""}
-            {fmtUsd(dossier.walletPortfolio.totalUnrealizedPnlUsdc)}
-          </span>
+          {dossier.walletPortfolio.lifetimeVolumeUsdc !== undefined && (
+            <span className="gl-tag tabular">
+              LIFETIME VOL {fmtUsd(dossier.walletPortfolio.lifetimeVolumeUsdc)}
+            </span>
+          )}
+          {(dossier.walletPortfolio.priorRedeemedUsdc ?? 0) > 0 && (
+            <span className="gl-tag tabular">
+              REDEEMED {fmtUsd(dossier.walletPortfolio.priorRedeemedUsdc ?? 0)}
+            </span>
+          )}
+          {dossier.walletPortfolio.totalUnrealizedPnlUsdc !== 0 && (
+            <span
+              className={`gl-tag tabular ${
+                dossier.walletPortfolio.totalUnrealizedPnlUsdc < 0 ? "gl-tag-loss" : ""
+              }`}
+            >
+              OPEN PNL {dossier.walletPortfolio.totalUnrealizedPnlUsdc >= 0 ? "+" : ""}
+              {fmtUsd(dossier.walletPortfolio.totalUnrealizedPnlUsdc)}
+            </span>
+          )}
           {dossier.walletPortfolio.topOtherMarkets.slice(0, 2).map((m, idx) => (
-            <span key={idx} className="gl-micro truncate-1" style={{ maxWidth: 280 }}>
-              ALSO: {m.title.slice(0, 38)} ({fmtUsd(m.currentValueUsdc)} {m.outcome})
+            <span key={idx} className="gl-micro truncate-1" style={{ maxWidth: 260 }}>
+              ALSO: {m.title.slice(0, 34)} ({fmtUsd(m.currentValueUsdc)} {m.outcome})
             </span>
           ))}
         </section>
@@ -669,6 +745,14 @@ export function GlassApp({ initialDossier, initialReplays, isPermalinkView }: Pr
               </span>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <button
+                type="button"
+                className="gl-btn-ghost"
+                data-active={focalOnlyTape}
+                onClick={() => setFocalOnlyTape((v) => !v)}
+              >
+                {focalOnlyTape ? "FOCAL ONLY" : "ALL FILLS"}
+              </button>
               <button
                 type="button"
                 className="gl-btn"
@@ -695,6 +779,7 @@ export function GlassApp({ initialDossier, initialReplays, isPermalinkView }: Pr
             onPlayingChange={setPlaying}
             scrub01={scrub01}
             onScrubChange={setScrub01}
+            focalOnly={focalOnlyTape}
             onHoverWallet={setHighlightedWallet}
           />
           {/* Timestamped Wire-Clock Headlines Strip */}
@@ -738,7 +823,16 @@ export function GlassApp({ initialDossier, initialReplays, isPermalinkView }: Pr
                   02 // THE DENOMINATOR (
                   {cloud ? cloud.counts.total.toLocaleString("en-US") : "7,556"} PMIT EPISODES)
                 </span>
-                <div style={{ display: "flex", gap: 6 }}>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                  <button
+                    type="button"
+                    className="gl-btn-ghost"
+                    data-active={botView}
+                    onClick={() => setBotView((v) => !v)}
+                    title="Toggle off 5,901 lookalike losers to see what numerator-only alert bots hide"
+                  >
+                    {botView ? "BOT VIEW (LOSERS HIDDEN)" : "COMPARE BOT VIEW"}
+                  </button>
                   <button
                     type="button"
                     className="gl-btn-ghost"
@@ -769,6 +863,8 @@ export function GlassApp({ initialDossier, initialReplays, isPermalinkView }: Pr
                 dossier={dossier}
                 cloud={cloud}
                 axisMode={axisMode}
+                botView={botView}
+                highlightedTwinWallet={highlightedTwinWallet}
               />
             </div>
           )}
@@ -929,7 +1025,18 @@ export function GlassApp({ initialDossier, initialReplays, isPermalinkView }: Pr
               </thead>
               <tbody>
                 {dossier.verdict.nearestTwins.map((tw) => (
-                  <tr key={`${tw.id}-${tw.wallet}`}>
+                  <tr
+                    key={`${tw.id}-${tw.wallet}`}
+                    className="gl-twin-row"
+                    data-active={highlightedTwinWallet === tw.wallet}
+                    onMouseEnter={() => setHighlightedTwinWallet(tw.wallet)}
+                    onMouseLeave={() => setHighlightedTwinWallet(null)}
+                    onClick={() =>
+                      setHighlightedTwinWallet((prev) =>
+                        prev === tw.wallet ? null : tw.wallet
+                      )
+                    }
+                  >
                     <th scope="row">
                       <div className="text-ink">{tw.caseId}</div>
                       <div className="gl-micro" style={{ fontSize: 10 }}>

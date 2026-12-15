@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import bundledKernelJson from "../../public/data/pmit_kernel.json";
-import type { PmitTwin, PriceBand, VolumeBucket } from "./types";
+import bundledKnownWalletsJson from "../../public/data/pmit_known_wallets.json";
+import type { KnownPmitCaseMatch, PmitTwin, PriceBand, VolumeBucket } from "./types";
 
 export interface PmitKernelMeta {
   dataset_version: string;
@@ -245,8 +246,8 @@ export function queryPmitKernel(
   const { mean, std } = kernel.knn_scaler;
   const z = rawVec.map((v, i) => (v - mean[i]) / std[i]);
 
-  // Partial top-5 selection (O(N) fast scan, < 1ms for 1,200 rows)
-  const top: Array<{ dist: number; rec: KnnRecord }> = [];
+  // Score all records and select top 5 with strict case diversity (<= 2 twins per case_id)
+  const scored: Array<{ dist: number; rec: KnnRecord }> = [];
   for (let i = 0; i < kernel.knn_index.length; i++) {
     const rec = kernel.knn_index[i];
     const rz = rec.z;
@@ -257,14 +258,18 @@ export function queryPmitKernel(
       (z[3] - rz[3]) ** 2 +
       (z[4] - rz[4]) ** 2 +
       (z[5] - rz[5]) ** 2;
-    const dist = Math.sqrt(d2);
-    if (top.length < 5) {
-      top.push({ dist, rec });
-      top.sort((a, b) => a.dist - b.dist);
-    } else if (dist < top[4].dist) {
-      top[4] = { dist, rec };
-      top.sort((a, b) => a.dist - b.dist);
-    }
+    scored.push({ dist: Math.sqrt(d2), rec });
+  }
+  scored.sort((a, b) => a.dist - b.dist);
+
+  const top: Array<{ dist: number; rec: KnnRecord }> = [];
+  const caseCounts = new Map<string, number>();
+  for (const item of scored) {
+    const cnt = caseCounts.get(item.rec.cid) || 0;
+    if (cnt >= 2) continue;
+    caseCounts.set(item.rec.cid, cnt + 1);
+    top.push(item);
+    if (top.length >= 5) break;
   }
 
   const nearestTwins: PmitTwin[] = top.map(({ dist, rec }) => ({
@@ -307,4 +312,31 @@ export function queryPmitKernel(
         dists.lookalike_losers?.directional_cost_usdc_pre?.median ?? 5800,
     },
   };
+}
+
+let cachedKnownWallets: Record<string, KnownPmitCaseMatch[]> | null = null;
+
+export function lookupKnownPmitWallet(wallet: string): KnownPmitCaseMatch[] {
+  if (!cachedKnownWallets) {
+    const p = path.join(process.cwd(), "public", "data", "pmit_known_wallets.json");
+    if (fs.existsSync(p)) {
+      try {
+        cachedKnownWallets = JSON.parse(fs.readFileSync(p, "utf-8")) as Record<
+          string,
+          KnownPmitCaseMatch[]
+        >;
+      } catch {
+        cachedKnownWallets = bundledKnownWalletsJson as unknown as Record<
+          string,
+          KnownPmitCaseMatch[]
+        >;
+      }
+    } else {
+      cachedKnownWallets = bundledKnownWalletsJson as unknown as Record<
+        string,
+        KnownPmitCaseMatch[]
+      >;
+    }
+  }
+  return cachedKnownWallets[wallet.toLowerCase()] || [];
 }

@@ -24,10 +24,21 @@ export interface TopBuyerSummary {
   firstBuyUtc: string;
 }
 
+export interface KnownPmitCaseMatch {
+  caseId: string;
+  caseTitle: string;
+  grade: string;
+  outcome: string;
+  costUsdc: number;
+  won: boolean;
+}
+
 export interface WalletPortfolioContext {
   openPositionsCount: number;
   totalPortfolioValueUsdc: number;
   totalUnrealizedPnlUsdc: number;
+  lifetimeVolumeUsdc?: number;
+  priorRedeemedUsdc?: number;
   topOtherMarkets: Array<{
     title: string;
     outcome: string;
@@ -118,7 +129,7 @@ export interface WireClock {
   wireTs: number | null;
   wireUtc: string | null;
   leadLagMinutes: number | null;
-  status: "PRE_WIRE" | "POST_WIRE" | "NO_WIRE_MATCH";
+  status: "PRE_WIRE" | "POST_WIRE" | "BACKGROUND_CONTEXT" | "NO_WIRE_MATCH";
   headlines: WireHeadline[];
 }
 
@@ -159,6 +170,7 @@ export interface FocalPosition {
   firstBuyUtc: string;
   wonPost: boolean | null;
   pnlUsdcPost: number | null;
+  knownPmitMatches?: KnownPmitCaseMatch[];
 }
 
 export interface EmpiricalVerdict {

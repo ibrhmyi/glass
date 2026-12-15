@@ -9,6 +9,8 @@ interface Props {
   dossier: AuditDossier;
   cloud: PmitCloudData | null;
   axisMode: CloudAxisMode;
+  botView?: boolean;
+  highlightedTwinWallet?: string | null;
 }
 
 interface HoveredEpisode {
@@ -49,7 +51,13 @@ function fmtUsd(v: number): string {
   return `${sign}$${Math.round(a)}`;
 }
 
-export function DenominatorCloudCanvas({ dossier, cloud, axisMode }: Props) {
+export function DenominatorCloudCanvas({
+  dossier,
+  cloud,
+  axisMode,
+  botView = false,
+  highlightedTwinWallet = null,
+}: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const staticBitmapRef = useRef<HTMLCanvasElement | null>(null);
@@ -137,13 +145,19 @@ export function DenominatorCloudCanvas({ dossier, cloud, axisMode }: Props) {
 
       // Dashed density contour: Degen Graveyard Zone ($1k–$45k, 3c–38c)
       ctx.save();
-      ctx.strokeStyle = "rgba(111, 111, 106, 0.45)";
+      ctx.strokeStyle = botView ? "rgba(201, 107, 99, 0.4)" : "rgba(111, 111, 106, 0.45)";
       ctx.setLineDash([4, 4]);
       const g1 = projectPoint(3.0, 0.38, 0);
       const g2 = projectPoint(4.65, 0.03, 0);
       ctx.strokeRect(g1.px, g1.py, g2.px - g1.px, g2.py - g1.py);
-      ctx.fillStyle = C.muted;
-      ctx.fillText("LOOKALIKE GRAVEYARD (5,901 -> $0)", g1.px, Math.max(padT + 10, g1.py - 6));
+      ctx.fillStyle = botView ? C.loss : C.muted;
+      ctx.fillText(
+        botView
+          ? "BOT VIEW: 5,901 LOOKALIKE LOSERS HIDDEN (SURVIVORSHIP BIAS)"
+          : "LOOKALIKE GRAVEYARD (5,901 -> $0)",
+        g1.px,
+        Math.max(padT + 10, g1.py - 6)
+      );
       ctx.restore();
     } else {
       // X ticks: Account age 0d, 3d, 14d, 90d, 365d
@@ -190,30 +204,32 @@ export function DenominatorCloudCanvas({ dossier, cloud, axisMode }: Props) {
       const pts = cloud.points;
       const n = Math.floor(pts.length / stride);
 
-      // Layer 1: Lookalike losers & controls
-      ctx.fillStyle = C.ghost;
-      for (let i = 0; i < n; i++) {
-        const o = i * stride;
-        const cat = pts[o + 3];
-        if (cat !== 0 && cat !== 1 && cat !== 4) continue;
-        const { px, py } = projectPoint(pts[o] / 1000, pts[o + 1] / 1000, pts[o + 2] / 10);
-        ctx.fillRect(px - 1, py - 1, 2, 2);
-      }
+      // Layer 1: Lookalike losers & controls (HIDDEN in Bot View to visually expose survivorship bias!)
+      if (!botView) {
+        ctx.fillStyle = C.ghost;
+        for (let i = 0; i < n; i++) {
+          const o = i * stride;
+          const cat = pts[o + 3];
+          if (cat !== 0 && cat !== 1 && cat !== 4) continue;
+          const { px, py } = projectPoint(pts[o] / 1000, pts[o + 1] / 1000, pts[o + 2] / 10);
+          ctx.fillRect(px - 1, py - 1, 2, 2);
+        }
 
-      // Layer 2: Placebo pure-luck winners (hollow rings)
-      ctx.strokeStyle = C.faint;
-      ctx.lineWidth = 1;
-      for (let i = 0; i < n; i++) {
-        const o = i * stride;
-        if (pts[o + 3] !== 2) continue;
-        const { px, py } = projectPoint(pts[o] / 1000, pts[o + 1] / 1000, pts[o + 2] / 10);
-        ctx.beginPath();
-        ctx.arc(px, py, 2.6, 0, Math.PI * 2);
-        ctx.stroke();
+        // Layer 2: Placebo pure-luck winners (hollow rings)
+        ctx.strokeStyle = C.faint;
+        ctx.lineWidth = 1;
+        for (let i = 0; i < n; i++) {
+          const o = i * stride;
+          if (pts[o + 3] !== 2) continue;
+          const { px, py } = projectPoint(pts[o] / 1000, pts[o + 1] / 1000, pts[o + 2] / 10);
+          ctx.beginPath();
+          ctx.arc(px, py, 2.6, 0, Math.PI * 2);
+          ctx.stroke();
+        }
       }
 
       // Layer 3: Documented E1–E4 alleged positions
-      ctx.fillStyle = C.text;
+      ctx.fillStyle = botView ? C.cluster : C.text;
       for (let i = 0; i < n; i++) {
         const o = i * stride;
         if (pts[o + 3] !== 3) continue;
@@ -223,7 +239,7 @@ export function DenominatorCloudCanvas({ dossier, cloud, axisMode }: Props) {
     }
 
     staticBitmapRef.current = off;
-  }, [cloud, size, axisMode]);
+  }, [cloud, size, axisMode, botView]);
 
   // Draw dynamic overlay (optical crosshair + 5 nearest twins + hover selection)
   useEffect(() => {
@@ -261,23 +277,42 @@ export function DenominatorCloudCanvas({ dossier, cloud, axisMode }: Props) {
         : C.ink;
 
     // Lines to 5 nearest historical PMIT twins
-    ctx.strokeStyle = "rgba(236, 235, 230, 0.25)";
-    ctx.lineWidth = 1;
     for (const tw of dossier.verdict.nearestTwins) {
       const tp = projectPoint(
         Math.log10(Math.max(tw.buyUsdc, 100)),
         tw.vwap,
         tw.accountAgeDays ?? 5
       );
+      const isHiTwin =
+        highlightedTwinWallet !== null && tw.wallet === highlightedTwinWallet;
+      ctx.strokeStyle = isHiTwin ? C.wire : "rgba(236, 235, 230, 0.25)";
+      ctx.lineWidth = isHiTwin ? 1.8 : 1;
       ctx.beginPath();
       ctx.moveTo(focalPos.px, focalPos.py);
       ctx.lineTo(tp.px, tp.py);
       ctx.stroke();
 
-      ctx.fillStyle = tw.won ? C.ink : C.loss;
+      ctx.fillStyle = isHiTwin ? C.wire : tw.won ? C.ink : C.loss;
       ctx.beginPath();
-      ctx.arc(tp.px, tp.py, 3.6, 0, Math.PI * 2);
+      ctx.arc(tp.px, tp.py, isHiTwin ? 5.5 : 3.6, 0, Math.PI * 2);
       ctx.fill();
+
+      if (isHiTwin) {
+        ctx.strokeStyle = C.wire;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(tp.px, tp.py, 10, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.font = `500 10px ${MONO}`;
+        const tag = `${tw.caseId} · ${tw.won ? "WON" : "$0"}`;
+        const lw = ctx.measureText(tag).width;
+        const lx = Math.max(padL + 4, Math.min(padL + pw - lw - 4, tp.px - lw / 2));
+        const ly = tp.py > padT + 24 ? tp.py - 14 : tp.py + 20;
+        ctx.fillStyle = "rgba(10,10,10,0.88)";
+        ctx.fillRect(lx - 3, ly - 10, lw + 6, 13);
+        ctx.fillStyle = C.wire;
+        ctx.fillText(tag, lx, ly);
+      }
     }
 
     // Full-span dashed optical crosshair for audited wallet
@@ -313,7 +348,7 @@ export function DenominatorCloudCanvas({ dossier, cloud, axisMode }: Props) {
       ctx.arc(active.x, active.y, 6, 0, Math.PI * 2);
       ctx.stroke();
     }
-  }, [dossier, size, axisMode, cloud, hovered, pinned]);
+  }, [dossier, size, axisMode, cloud, hovered, pinned, botView, highlightedTwinWallet]);
 
   const findNearestPoint = (mx: number, my: number): HoveredEpisode | null => {
     if (!cloud || cloud.points.length === 0) return null;

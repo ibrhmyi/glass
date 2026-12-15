@@ -1,3 +1,4 @@
+import { lookupKnownPmitWallet } from "../kernel";
 import type {
   AuditDossier,
   FocalPosition,
@@ -61,15 +62,16 @@ export function decodeStatelessAuditId(
 
 function summarizeWalletPortfolio(
   rawPositions: RawPosition[],
-  focalConditionId: string
-): WalletPortfolioContext | null {
-  if (!rawPositions || rawPositions.length === 0) return null;
+  activity: RawTrade[],
+  focalConditionId: string,
+  focalCostUsdc: number
+): WalletPortfolioContext {
   const focalCid = focalConditionId.toLowerCase();
   let totalValue = 0;
   let totalPnl = 0;
   const others: WalletPortfolioContext["topOtherMarkets"] = [];
 
-  for (const p of rawPositions) {
+  for (const p of rawPositions || []) {
     const val = Number(p.currentValue ?? p.current_value ?? p.initialValue ?? 0) || 0;
     const pnl = Number(p.cashPnl ?? p.cash_pnl ?? 0) || 0;
     totalValue += val;
@@ -85,10 +87,23 @@ function summarizeWalletPortfolio(
     }
   }
   others.sort((a, b) => b.currentValueUsdc - a.currentValueUsdc);
+
+  // Compute lifetime volume & prior redeemed winnings directly from activity so portfolio is NEVER empty
+  let lifetimeVol = focalCostUsdc;
+  let priorRedeemed = 0;
+  for (const row of activity || []) {
+    const usdc = Number(row.usdc_size ?? row.usdcSize ?? row.amount ?? 0) || 0;
+    const type = String(row.type || "TRADE").toUpperCase();
+    if (type === "TRADE") lifetimeVol += usdc;
+    else if (type === "REDEEM") priorRedeemed += usdc;
+  }
+
   return {
-    openPositionsCount: rawPositions.length,
-    totalPortfolioValueUsdc: Math.round(totalValue * 100) / 100,
+    openPositionsCount: Math.max(1, (rawPositions || []).length),
+    totalPortfolioValueUsdc: Math.round(Math.max(totalValue, focalCostUsdc) * 100) / 100,
     totalUnrealizedPnlUsdc: Math.round(totalPnl * 100) / 100,
+    lifetimeVolumeUsdc: Math.round(lifetimeVol * 100) / 100,
+    priorRedeemedUsdc: Math.round(priorRedeemed * 100) / 100,
     topOtherMarkets: others.slice(0, 4),
   };
 }
@@ -283,7 +298,27 @@ export async function runLiveAudit(rawInput: string): Promise<AuditDossier> {
         checkWireClock(market.question, focalPos.firstBuyTsMs),
       ]);
 
-      const walletPortfolio = summarizeWalletPortfolio(rawPositions, market.conditionId);
+      const walletPortfolio = summarizeWalletPortfolio(
+        rawPositions,
+        activity,
+        market.conditionId,
+        focalPos.directionalCostUsdc
+      );
+
+      // Enrich fallback collateral hub label when activity proves bet was funded from prior Polymarket redemptions
+      if (
+        (walletPortfolio.priorRedeemedUsdc ?? 0) >= focalPos.directionalCostUsdc * 0.5 &&
+        graph.edges.length === 1 &&
+        graph.edges[0].kind === "prior_collateral_balance"
+      ) {
+        const hubNode = graph.nodes.find((n) => n.kind === "hub");
+        if (hubNode) {
+          hubNode.label = "PRIOR REDEEMED WINNINGS [POLYMARKET]";
+        }
+        graph.edges[0].kind = "prior_redeemed_winnings";
+      }
+
+      const knownPmitMatches = lookupKnownPmitWallet(focalPos.wallet);
 
       const hist = summarizeWalletHistory(
         activity,
@@ -331,6 +366,7 @@ export async function runLiveAudit(rawInput: string): Promise<AuditDossier> {
         firstBuyUtc: new Date(focalPos.firstBuyTsMs).toISOString().replace(/\.\d{3}Z$/, "Z"),
         wonPost,
         pnlUsdcPost,
+        knownPmitMatches: knownPmitMatches.length > 0 ? knownPmitMatches : undefined,
       };
 
       const { verdict, globalBenchmarks } = synthesizeVerdict({

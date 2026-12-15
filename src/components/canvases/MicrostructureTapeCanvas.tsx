@@ -10,6 +10,7 @@ interface Props {
   onPlayingChange: (playing: boolean) => void;
   scrub01: number;
   onScrubChange: (v: number) => void;
+  focalOnly?: boolean;
   onHoverWallet?: (wallet: string | null) => void;
 }
 
@@ -46,6 +47,7 @@ export function MicrostructureTapeCanvas({
   onPlayingChange,
   scrub01,
   onScrubChange,
+  focalOnly = false,
   onHoverWallet,
 }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -261,6 +263,7 @@ export function MicrostructureTapeCanvas({
 
     // Draw fills
     for (const fl of tape.fills) {
+      if (focalOnly && fl.role === "other") continue;
       const fx = toX(fl.ts);
       const revealed = fx <= beamX + 1;
       const fy = toY(fl.price);
@@ -330,7 +333,7 @@ export function MicrostructureTapeCanvas({
       ctx.lineTo(hover.x, volTop + volH);
       ctx.stroke();
     }
-  }, [dossier, size, scrub01, playing, hover]);
+  }, [dossier, size, scrub01, playing, hover, focalOnly]);
 
   const handlePointer = (e: React.PointerEvent<HTMLCanvasElement>, isDrag: boolean) => {
     const rect = e.currentTarget.getBoundingClientRect();
