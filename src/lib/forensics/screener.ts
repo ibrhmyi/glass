@@ -103,6 +103,7 @@ export interface ScreenerSnapshot {
   consensus: SmartConsensusMarket[];
   spikes: VolumeSpikeMarket[];
   note?: string;
+  diagnostics?: string[];
 }
 
 function truncAddr(addr: string): string {
@@ -144,48 +145,63 @@ async function fetchJson<T>(url: string, timeoutMs = 4000): Promise<T> {
 interface RawLeaderboardRow {
   proxyWallet?: string;
   proxy_wallet?: string;
+  user_id?: string;
+  userId?: string;
+  user?: string;
   wallet?: string;
   userName?: string;
   user_name?: string;
+  x_username?: string;
   name?: string;
   rank?: number | string;
   pnl?: number | string;
+  profit?: number | string;
   vol?: number | string;
   volume?: number | string;
 }
 
-export async function fetchSmartMoneyLeaderboard(): Promise<Map<string, SmartTraderInfo>> {
+export async function fetchSmartMoneyLeaderboard(
+  diag?: string[]
+): Promise<Map<string, SmartTraderInfo>> {
   const arr = await withCache<SmartTraderInfo[]>(
-    "screener:leaderboard:v1",
+    "screener:leaderboard:v2",
     10 * 60_000,
     async () => {
       const pullPeriod = async (period: "MONTH" | "ALL"): Promise<SmartTraderInfo[]> => {
+        const pLower = period.toLowerCase();
         const urls = [
-          `${DATA_BASE}/v1/leaderboard?timePeriod=${period}&orderBy=PNL&limit=50`,
-          `${DATA_BASE}/v2/leaderboard?time_period=${period.toLowerCase()}&sort_by=pnl&limit=50`,
+          `${DATA_BASE}/v2/leaderboard?time_period=${pLower}&category=overall&sort_by=PNL&limit=50`,
+          `${DATA_BASE}/v2/leaderboard?time_period=${pLower}&limit=50`,
+          `${DATA_BASE}/v1/leaderboard?category=OVERALL&timePeriod=${period}&orderBy=PNL&limit=50`,
         ];
         for (const u of urls) {
           try {
             const raw = await fetchJson<RawLeaderboardRow[] | { data?: RawLeaderboardRow[] }>(
               u,
-              3800
+              4200
             );
             const rows = Array.isArray(raw) ? raw : raw.data || [];
-            if (rows.length === 0) continue;
-            return rows
+            if (rows.length === 0) {
+              diag?.push(`leaderboard ${period} empty from ${u.split("?")[0]}`);
+              continue;
+            }
+            const parsed = rows
               .map((r, idx): SmartTraderInfo | null => {
                 const wallet = (
-                  r.proxyWallet ||
                   r.proxy_wallet ||
+                  r.proxyWallet ||
+                  r.user_id ||
+                  r.userId ||
+                  r.user ||
                   r.wallet ||
                   ""
                 ).toLowerCase();
                 if (!wallet.startsWith("0x")) return null;
-                const pnlUsd = safeNum(r.pnl);
-                const volumeUsd = safeNum(r.vol ?? r.volume);
+                const pnlUsd = safeNum(r.pnl ?? r.profit);
+                const volumeUsd = safeNum(r.volume ?? r.vol);
                 if (pnlUsd <= 0) return null;
                 const roiPct = volumeUsd > 0 ? Math.round((pnlUsd / volumeUsd) * 1000) / 10 : 0;
-                const rawName = r.userName || r.user_name || r.name || null;
+                const rawName = r.user_name || r.userName || r.x_username || r.name || null;
                 const cleanName =
                   rawName && !rawName.startsWith("0x") && rawName.length <= 28 ? rawName : null;
                 return {
@@ -199,8 +215,14 @@ export async function fetchSmartMoneyLeaderboard(): Promise<Map<string, SmartTra
                 };
               })
               .filter((x): x is SmartTraderInfo => x !== null);
-          } catch {
-            // Try fallback leaderboard endpoint
+            if (parsed.length > 0) return parsed;
+            diag?.push(
+              `leaderboard ${period} unparsed keys=${Object.keys(rows[0] || {}).join(",")}`
+            );
+          } catch (err) {
+            diag?.push(
+              `leaderboard ${period} err(${u.split("?")[0]}): ${err instanceof Error ? err.message : String(err)}`
+            );
           }
         }
         return [];
@@ -209,7 +231,6 @@ export async function fetchSmartMoneyLeaderboard(): Promise<Map<string, SmartTra
       const [monthly, allTime] = await Promise.all([pullPeriod("MONTH"), pullPeriod("ALL")]);
       const merged = new Map<string, SmartTraderInfo>();
       for (const t of allTime) merged.set(t.wallet, t);
-      // Prefer monthly rank/PnL if also in top monthly, keeping higher PnL visibility
       for (const t of monthly) {
         const prev = merged.get(t.wallet);
         if (!prev || t.pnlUsd > prev.pnlUsd) {
@@ -229,6 +250,7 @@ export async function fetchSmartMoneyLeaderboard(): Promise<Map<string, SmartTra
 interface GlobalTradeRaw {
   proxyWallet?: string;
   proxy_wallet?: string;
+  user?: string;
   wallet?: string;
   side?: string;
   size?: number | string;
@@ -243,33 +265,153 @@ interface GlobalTradeRaw {
   eventSlug?: string;
   event_slug?: string;
   outcome?: string;
+  outcomeIndex?: number | string;
+  outcome_index?: number | string;
   name?: string;
   pseudonym?: string;
 }
 
+interface GammaMetaBasic {
+  conditionId: string;
+  title: string;
+  slug: string;
+  eventSlug: string;
+  category: string;
+}
+
+async function fetchGammaMetaBatch(cids: string[]): Promise<Map<string, GammaMetaBasic>> {
+  const out = new Map<string, GammaMetaBasic>();
+  const uniq = Array.from(new Set(cids.map((c) => c.toLowerCase()).filter((c) => c.startsWith("0x")))).slice(0, 40);
+  if (uniq.length === 0) return out;
+  try {
+    const qs = uniq.map((c) => `condition_ids=${encodeURIComponent(c)}`).join("&");
+    const rows = await fetchJson<
+      Array<{
+        conditionId?: string;
+        question?: string;
+        slug?: string;
+        category?: string;
+        events?: Array<{ slug?: string; category?: string }>;
+      }>
+    >(`${GAMMA_BASE}/markets?${qs}&limit=50`, 3500);
+    for (const m of rows || []) {
+      if (!m.conditionId || !m.question) continue;
+      const cid = m.conditionId.toLowerCase();
+      out.set(cid, {
+        conditionId: cid,
+        title: m.question,
+        slug: m.slug || cid,
+        eventSlug: m.events?.[0]?.slug || m.slug || cid,
+        category: m.category || m.events?.[0]?.category || "general",
+      });
+    }
+  } catch {
+    // Non-fatal metadata enrichment
+  }
+  return out;
+}
+
+async function fetchTradesSafe(url: string, label: string, diag?: string[]): Promise<GlobalTradeRaw[]> {
+  try {
+    const res = await fetchJson<GlobalTradeRaw[] | { data?: GlobalTradeRaw[] }>(url, 4200);
+    return Array.isArray(res) ? res : res.data || [];
+  } catch (err) {
+    diag?.push(`trades(${label}) err: ${err instanceof Error ? err.message : String(err)}`);
+    return [];
+  }
+}
+
 export async function fetchLiveWhaleSweeps(
-  smartMap: Map<string, SmartTraderInfo>
+  smartMap: Map<string, SmartTraderInfo>,
+  spikes: VolumeSpikeMarket[],
+  diag?: string[]
 ): Promise<WhaleSweepItem[]> {
   return withCache<WhaleSweepItem[]>(
-    "screener:sweeps:v1",
+    "screener:sweeps:v2",
     45_000,
     async () => {
-      // Pull live $10k+ AND $25k+ global Polymarket trades in parallel so we capture both high-frequency $10k+ and giant $25k-$500k sweeps!
-      const [t25, t10] = await Promise.all([
-        fetchJson<GlobalTradeRaw[] | { data?: GlobalTradeRaw[] }>(
-          `${DATA_BASE}/trades?filterType=CASH&filterAmount=25000&limit=200&takerOnly=true`,
-          4200
-        ).catch(() => []),
-        fetchJson<GlobalTradeRaw[] | { data?: GlobalTradeRaw[] }>(
-          `${DATA_BASE}/trades?filterType=CASH&filterAmount=10000&limit=250&takerOnly=true`,
-          4200
-        ).catch(() => []),
+      const metaMap = new Map<string, GammaMetaBasic>();
+      for (const sp of spikes) {
+        metaMap.set(sp.conditionId.toLowerCase(), {
+          conditionId: sp.conditionId.toLowerCase(),
+          title: sp.title,
+          slug: sp.slug,
+          eventSlug: sp.eventSlug,
+          category: sp.category,
+        });
+      }
+
+      // Top active clean markets for targeted non-sports whale sweep coverage
+      const topCleanCids = spikes
+        .filter((s) => s.hygieneFlag === "CLEAN")
+        .slice(0, 16)
+        .map((s) => s.conditionId);
+
+      // Run global v2/trades whale sweeps + targeted top-16 active clean markets sweeps in parallel
+      const [g25, g10, targetedBatch] = await Promise.all([
+        fetchTradesSafe(
+          `${DATA_BASE}/v2/trades?filter_type=CASH&filter_amount=25000&taker_only=true&limit=250`,
+          "v2-global-25k",
+          diag
+        ).then((rows) =>
+          rows.length > 0
+            ? rows
+            : fetchTradesSafe(
+                `${DATA_BASE}/v2/trades?filter_amount=25000&taker_only=true&limit=250`,
+                "v2-global-25k-fb",
+                diag
+              )
+        ),
+        fetchTradesSafe(
+          `${DATA_BASE}/v2/trades?filter_type=CASH&filter_amount=10000&taker_only=true&limit=300`,
+          "v2-global-10k",
+          diag
+        ).then((rows) =>
+          rows.length > 0
+            ? rows
+            : fetchTradesSafe(
+                `${DATA_BASE}/v2/trades?filter_amount=10000&taker_only=true&limit=300`,
+                "v2-global-10k-fb",
+                diag
+              )
+        ),
+        topCleanCids.length > 0
+          ? fetchTradesSafe(
+              `${DATA_BASE}/v2/trades?condition=${topCleanCids.join(",")}&taker_only=true&filter_amount=5000&limit=500`,
+              "v2-targeted-clean",
+              diag
+            )
+          : Promise.resolve([]),
       ]);
 
-      const rawRows = [
-        ...(Array.isArray(t25) ? t25 : t25.data || []),
-        ...(Array.isArray(t10) ? t10 : t10.data || []),
-      ];
+      let rawRows = [...g25, ...g10, ...targetedBatch];
+
+      // If comma-separated condition batch wasn't supported and global returned empty, query top 10 active clean markets individually in parallel
+      if (rawRows.length < 15 && topCleanCids.length > 0) {
+        const perMarket = await Promise.all(
+          topCleanCids.slice(0, 10).map((cid) =>
+            fetchTradesSafe(
+              `${DATA_BASE}/v2/trades?condition=${cid}&taker_only=true&filter_amount=2500&limit=150`,
+              `v2-m-${cid.slice(0, 8)}`,
+              diag
+            )
+          )
+        );
+        for (const batch of perMarket) rawRows.push(...batch);
+      }
+
+      // Enrich missing titles from Gamma in one batch call
+      const missingCids = new Set<string>();
+      for (const r of rawRows) {
+        const cid = (r.condition_id || r.conditionId || "").toLowerCase();
+        if (cid.startsWith("0x") && !r.title && !metaMap.has(cid)) {
+          missingCids.add(cid);
+        }
+      }
+      if (missingCids.size > 0) {
+        const extra = await fetchGammaMetaBatch(Array.from(missingCids));
+        for (const [k, v] of extra.entries()) metaMap.set(k, v);
+      }
 
       // Deduplicate raw fills & aggregate consecutive fills by (conditionId, wallet, side, outcome) into sweeps
       interface SweepAgg {
@@ -277,6 +419,7 @@ export async function fetchLiveWhaleSweeps(
         eventSlug: string;
         slug: string;
         title: string;
+        category: string;
         wallet: string;
         traderName: string | null;
         side: "BUY" | "SELL";
@@ -291,23 +434,38 @@ export async function fetchLiveWhaleSweeps(
       const aggMap = new Map<string, SweepAgg>();
 
       for (const r of rawRows) {
-        const wallet = (r.proxyWallet || r.proxy_wallet || r.wallet || "").toLowerCase();
-        const cid = (r.conditionId || r.condition_id || "").toLowerCase();
+        const wallet = (
+          r.proxy_wallet ||
+          r.proxyWallet ||
+          r.user ||
+          r.wallet ||
+          ""
+        ).toLowerCase();
+        const cid = (r.condition_id || r.conditionId || "").toLowerCase();
         if (!wallet.startsWith("0x") || !cid.startsWith("0x")) continue;
 
         const price = safeNum(r.price);
         const size = safeNum(r.size);
-        const usdc = safeNum(r.usdcSize ?? r.usdc_size, size * price);
-        if (price <= 0 || price >= 1 || usdc < 5000) continue;
+        const usdc = safeNum(r.usdc_size ?? r.usdcSize, size * price);
+        if (price <= 0 || price >= 1 || usdc < 2500) continue;
 
         const ts = parseTsMs(r.timestamp);
         const side: "BUY" | "SELL" =
           String(r.side || "BUY").toUpperCase() === "SELL" ? "SELL" : "BUY";
-        const outcome = r.outcome || "Yes";
+        const idxRaw = r.outcome_index ?? r.outcomeIndex;
+        const outcome =
+          r.outcome ||
+          (idxRaw !== undefined && Number(idxRaw) === 1 ? "No" : "Yes");
 
         const dedupKey = `${cid}:${wallet}:${side}:${Math.round(ts / 1000)}:${Math.round(usdc)}`;
         if (seenFill.has(dedupKey)) continue;
         seenFill.add(dedupKey);
+
+        const meta = metaMap.get(cid);
+        const title = r.title || meta?.title || r.slug || cid;
+        const slug = r.slug || meta?.slug || cid;
+        const eventSlug = r.event_slug || r.eventSlug || meta?.eventSlug || slug;
+        const category = meta?.category || "general";
 
         const groupKey = `${cid}:${wallet}:${side}:${outcome}`;
         const prev = aggMap.get(groupKey);
@@ -319,9 +477,10 @@ export async function fetchLiveWhaleSweeps(
         if (!prev) {
           aggMap.set(groupKey, {
             conditionId: cid,
-            eventSlug: r.eventSlug || r.event_slug || r.slug || cid,
-            slug: r.slug || r.eventSlug || cid,
-            title: r.title || r.slug || cid,
+            eventSlug,
+            slug,
+            title,
+            category,
             wallet,
             traderName: cleanName,
             side,
@@ -361,7 +520,7 @@ export async function fetchLiveWhaleSweeps(
         const cluster = clusterCounts.get(ck);
         const sameSideWhaleCount = s.side === "BUY" ? cluster?.wallets.size ?? 1 : 1;
         const sameSideTotalUsdc = s.side === "BUY" ? Math.round(cluster?.usdc ?? s.totalUsdc) : Math.round(s.totalUsdc);
-        const hygieneFlag = classifyMarketHygiene(s.title);
+        const hygieneFlag = classifyMarketHygiene(s.title, s.category);
 
         const kRes = queryPmitKernel({
           directionalCostUsdc: s.totalUsdc,
@@ -406,9 +565,8 @@ export async function fetchLiveWhaleSweeps(
         };
       });
 
-      // Sort by recency + size + smart-money priority
       items.sort((a, b) => b.latestTs - a.latestTs);
-      return items.slice(0, 120);
+      return items.slice(0, 140);
     },
     false
   );
@@ -422,22 +580,28 @@ interface RawPos {
   event_slug?: string;
   slug?: string;
   outcome?: string;
+  outcome_index?: number | string;
+  size?: number | string;
+  current_size?: number | string;
+  price?: number | string;
   avgPrice?: number | string;
   avg_price?: number | string;
   curPrice?: number | string;
   cur_price?: number | string;
   currentValue?: number | string;
   current_value?: number | string;
+  initial_value?: number | string;
   cashPnl?: number | string;
   cash_pnl?: number | string;
   redeemable?: boolean;
 }
 
 export async function fetchSmartMoneyConsensus(
-  smartMap: Map<string, SmartTraderInfo>
+  smartMap: Map<string, SmartTraderInfo>,
+  diag?: string[]
 ): Promise<SmartConsensusMarket[]> {
   return withCache<SmartConsensusMarket[]>(
-    "screener:consensus:v1",
+    "screener:consensus:v2",
     3 * 60_000,
     async () => {
       const topTraders = Array.from(smartMap.values())
@@ -445,28 +609,42 @@ export async function fetchSmartMoneyConsensus(
         .slice(0, 24);
       if (topTraders.length === 0) return [];
 
-      // Fetch active open positions for top 24 highest-PnL Polymarket traders in 2 parallel waves
       const allPos: Array<{ trader: SmartTraderInfo; pos: RawPos }> = [];
       for (let i = 0; i < topTraders.length; i += 12) {
         const batch = topTraders.slice(i, i + 12);
         const results = await Promise.all(
           batch.map(async (trader) => {
-            try {
-              const raw = await fetchJson<RawPos[] | { data?: RawPos[] }>(
-                `${DATA_BASE}/positions?user=${trader.wallet}&sizeThreshold=1000&sortBy=CURRENT&limit=20`,
-                3200
-              );
-              const rows = Array.isArray(raw) ? raw : raw.data || [];
-              return rows.map((pos) => ({ trader, pos }));
-            } catch {
-              return [];
+            const urls = [
+              `${DATA_BASE}/v2/positions?user=${trader.wallet}&status=OPEN&limit=30`,
+              `${DATA_BASE}/v2/positions?user=${trader.wallet}&limit=30`,
+            ];
+            for (const u of urls) {
+              try {
+                const raw = await fetchJson<RawPos[] | { data?: RawPos[] }>(u, 3200);
+                const rows = Array.isArray(raw) ? raw : raw.data || [];
+                if (rows.length > 0) return rows.map((pos) => ({ trader, pos }));
+              } catch (err) {
+                if (i === 0) {
+                  diag?.push(
+                    `positions err(${trader.wallet.slice(0, 8)}): ${err instanceof Error ? err.message : String(err)}`
+                  );
+                }
+              }
             }
+            return [];
           })
         );
         for (const r of results) allPos.push(...r);
       }
 
-      // Group active non-settled positions by conditionId
+      // Enrich missing titles from Gamma if v2/positions omits title
+      const missingCids = new Set<string>();
+      for (const { pos } of allPos) {
+        const cid = (pos.condition_id || pos.conditionId || "").toLowerCase();
+        if (cid.startsWith("0x") && !pos.title) missingCids.add(cid);
+      }
+      const metaMap = missingCids.size > 0 ? await fetchGammaMetaBatch(Array.from(missingCids)) : new Map<string, GammaMetaBasic>();
+
       const byMarket = new Map<
         string,
         {
@@ -483,24 +661,33 @@ export async function fetchSmartMoneyConsensus(
 
       for (const { trader, pos } of allPos) {
         if (pos.redeemable) continue;
-        const cid = (pos.conditionId || pos.condition_id || "").toLowerCase();
-        if (!cid.startsWith("0x") || !pos.title) continue;
-        const val = safeNum(pos.currentValue ?? pos.current_value);
-        const curP = safeNum(pos.curPrice ?? pos.cur_price);
-        const avgP = safeNum(pos.avgPrice ?? pos.avg_price, curP);
-        // Filter out settled shells (<= 2c or >= 97c) and tiny dust
+        const cid = (pos.condition_id || pos.conditionId || "").toLowerCase();
+        const meta = metaMap.get(cid);
+        const title = pos.title || meta?.title;
+        if (!cid.startsWith("0x") || !title) continue;
+
+        const size = safeNum(pos.current_size ?? pos.size);
+        const avgP = safeNum(pos.avg_price ?? pos.avgPrice ?? pos.price);
+        let val = safeNum(pos.current_value ?? pos.currentValue);
+        let curP = safeNum(pos.cur_price ?? pos.curPrice);
+        if (curP <= 0 && size > 0 && val > 0) curP = Math.min(0.999, val / size);
+        if (curP <= 0) curP = avgP;
+        if (val <= 0 && size > 0 && curP > 0) val = size * curP;
+
         if (val < 1500 || curP <= 0.02 || curP >= 0.97) continue;
 
-        const outcome = pos.outcome || "Yes";
+        const outcome =
+          pos.outcome ||
+          (pos.outcome_index !== undefined && Number(pos.outcome_index) === 1 ? "No" : "Yes");
         const isYes = outcome.toLowerCase() === "yes";
         const entry = byMarket.get(cid) || {
           conditionId: cid,
-          eventSlug: pos.eventSlug || pos.event_slug || pos.slug || cid,
-          title: pos.title,
+          eventSlug: pos.event_slug || pos.eventSlug || meta?.eventSlug || pos.slug || cid,
+          title,
           yesUsd: 0,
           noUsd: 0,
           curYesPrice: isYes ? curP : 1 - curP,
-          hygieneFlag: classifyMarketHygiene(pos.title),
+          hygieneFlag: classifyMarketHygiene(title, meta?.category),
           traders: [],
         };
 
@@ -516,8 +703,8 @@ export async function fetchSmartMoneyConsensus(
             traderPnlUsd: trader.pnlUsd,
             outcome,
             currentValueUsd: Math.round(val),
-            avgPrice: Math.round(avgP * 1000) / 1000,
-            cashPnlUsd: Math.round(safeNum(pos.cashPnl ?? pos.cash_pnl)),
+            avgPrice: Math.round((avgP > 0 ? avgP : curP) * 1000) / 1000,
+            cashPnlUsd: Math.round(safeNum(pos.cash_pnl ?? pos.cashPnl)),
           });
         }
         byMarket.set(cid, entry);
@@ -525,7 +712,6 @@ export async function fetchSmartMoneyConsensus(
 
       const markets: SmartConsensusMarket[] = [];
       for (const m of byMarket.values()) {
-        // Require >= 2 distinct top-PnL traders holding exposure in the market
         const uniqueWallets = new Set(m.traders.map((t) => t.wallet));
         if (uniqueWallets.size < 2) continue;
 
@@ -657,12 +843,15 @@ export async function fetchVolumeSpikes(): Promise<VolumeSpikeMarket[]> {
 }
 
 export async function getLiveScreenerSnapshot(): Promise<ScreenerSnapshot> {
+  const diag: string[] = [];
   try {
-    const smartMap = await fetchSmartMoneyLeaderboard();
-    const [sweeps, consensus, spikes] = await Promise.all([
-      fetchLiveWhaleSweeps(smartMap),
-      fetchSmartMoneyConsensus(smartMap),
+    const [smartMap, spikes] = await Promise.all([
+      fetchSmartMoneyLeaderboard(diag),
       fetchVolumeSpikes(),
+    ]);
+    const [sweeps, consensus] = await Promise.all([
+      fetchLiveWhaleSweeps(smartMap, spikes, diag),
+      fetchSmartMoneyConsensus(smartMap, diag),
     ]);
 
     const cleanSweeps = sweeps.filter((s) => s.hygieneFlag === "CLEAN");
@@ -681,6 +870,7 @@ export async function getLiveScreenerSnapshot(): Promise<ScreenerSnapshot> {
       sweeps,
       consensus,
       spikes,
+      diagnostics: diag.length > 0 ? diag.slice(0, 12) : undefined,
     };
   } catch (err) {
     return {
@@ -698,6 +888,7 @@ export async function getLiveScreenerSnapshot(): Promise<ScreenerSnapshot> {
       consensus: [],
       spikes: [],
       note: err instanceof Error ? err.message : "Polymarket API unreachable",
+      diagnostics: diag.length > 0 ? diag.slice(0, 12) : undefined,
     };
   }
 }
