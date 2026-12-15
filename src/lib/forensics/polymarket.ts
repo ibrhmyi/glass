@@ -1,6 +1,8 @@
 import type {
   HygieneFlag,
+  MarketFlowMetrics,
   MarketInfo,
+  SiblingRung,
   TapeData,
   TapeFill,
   TapePricePoint,
@@ -267,6 +269,20 @@ export async function resolveMarketFromGamma(
         endDateMs: s.endDate ? Date.parse(s.endDate) : null,
       }));
     const ladder = analyzeDateLadder(cid, siblings);
+    const siblingRungs: SiblingRung[] = siblingMarkets
+      .filter((s) => Boolean(s.conditionId) && !s.closed)
+      .map((s) => {
+        const prices = parseJsonArrayField(s.outcomePrices).map(Number);
+        const yp = Number.isFinite(prices[0]) ? Math.round(prices[0] * 1000) / 1000 : null;
+        return {
+          conditionId: (s.conditionId as string).toLowerCase(),
+          question: s.question || s.slug || "",
+          yesPrice: yp,
+          volumeUsdc: Math.round((Number(s.volumeNum ?? s.volume ?? 0) || 0) * 100) / 100,
+        };
+      })
+      .sort((a, b) => b.volumeUsdc - a.volumeUsdc)
+      .slice(0, 8);
 
     return {
       market: {
@@ -282,6 +298,7 @@ export async function resolveMarketFromGamma(
         ladderRungs: ladder.ladderRungs,
         isShortestSufficient: ladder.isShortestSufficient,
         endDateUtc: rawMarket.endDate || null,
+        siblings: siblingRungs.length > 1 ? siblingRungs : undefined,
       },
       siblings,
     };
@@ -646,6 +663,93 @@ export function buildTapeFromPositions(
   }
 
   return { startTs, endTs, wireTs, priceSeries, fills };
+}
+
+/**
+ * PMIT v3 step3_tape.py wash-trade & order-flow imbalance analyzer:
+ * Detects same-tx opposite-direction self-crosses and rapid <=90s reciprocal round-trips
+ * without deleting fills, plus market-wide YES vs NO directional flow balance.
+ */
+export function computeMarketFlowMetrics(
+  trades: RawTrade[],
+  positions: EconWalletPosition[]
+): MarketFlowMetrics {
+  const txWalletDirs = new Map<string, Set<number>>();
+  const parsed: Array<{ ts: number; tx: string; w: string; dir: number; sz: number }> = [];
+
+  for (const t of trades) {
+    const w = (t.proxy_wallet || t.proxyWallet || t.wallet || t.user || "").toLowerCase();
+    if (!w.startsWith("0x")) continue;
+    const tx = (t.transaction_hash || t.transactionHash || "").toLowerCase();
+    const ts = parseTimestampMs(t.timestamp ?? t.created_at ?? t.createdAt);
+    const sz = Number(t.size ?? 0) || 0;
+    const sideBuy = String(t.side || "BUY").toUpperCase() === "BUY";
+    const rawIdx = t.outcome_index ?? t.outcomeIndex;
+    const isYes =
+      rawIdx !== undefined && rawIdx !== null
+        ? Number(rawIdx) === 0
+        : String(t.outcome || "YES").toUpperCase() !== "NO";
+    const dir = sideBuy === isYes ? 1 : -1;
+
+    if (tx) {
+      const k = `${tx}:${w}`;
+      let s = txWalletDirs.get(k);
+      if (!s) {
+        s = new Set();
+        txWalletDirs.set(k, s);
+      }
+      s.add(dir);
+    }
+    parsed.push({ ts, tx, w, dir, sz });
+  }
+
+  parsed.sort((a, b) => a.ts - b.ts);
+  const lastByWallet = new Map<string, { ts: number; dir: number; sz: number }>();
+  let washFlaggedFills = 0;
+
+  for (const r of parsed) {
+    const selfCross = r.tx ? (txWalletDirs.get(`${r.tx}:${r.w}`)?.size ?? 0) > 1 : false;
+    if (selfCross) {
+      washFlaggedFills++;
+      continue;
+    }
+    const prev = lastByWallet.get(r.w);
+    if (
+      prev &&
+      r.ts - prev.ts <= 90_000 &&
+      prev.dir === -r.dir &&
+      Math.abs(prev.sz - r.sz) <= 0.02 * Math.max(r.sz, 1e-9)
+    ) {
+      washFlaggedFills++;
+    }
+    lastByWallet.set(r.w, { ts: r.ts, dir: r.dir, sz: r.sz });
+  }
+
+  let yesBuyUsdc = 0;
+  let noBuyUsdc = 0;
+  let fullSetStrippedUsdc = 0;
+  for (const p of positions) {
+    if (p.outcomeIndex === 0) yesBuyUsdc += p.directionalCostUsdc;
+    else noBuyUsdc += p.directionalCostUsdc;
+    fullSetStrippedUsdc += p.fullSetStrippedShares; // $1 per full YES+NO set
+  }
+
+  const totalFlow = yesBuyUsdc + noBuyUsdc;
+  const netFlowImbalance =
+    totalFlow > 0 ? Math.round(((yesBuyUsdc - noBuyUsdc) / totalFlow) * 1000) / 1000 : 0;
+
+  return {
+    yesBuyUsdc: Math.round(yesBuyUsdc * 100) / 100,
+    noBuyUsdc: Math.round(noBuyUsdc * 100) / 100,
+    netFlowImbalance,
+    uniqueBuyers: positions.length,
+    fullSetStrippedUsdc: Math.round(fullSetStrippedUsdc * 100) / 100,
+    washFlaggedFills,
+    washSharePct:
+      parsed.length > 0
+        ? Math.round((washFlaggedFills / parsed.length) * 1000) / 10
+        : 0,
+  };
 }
 
 export function extractCoDirectionalBuyers(

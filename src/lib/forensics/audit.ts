@@ -17,6 +17,7 @@ import {
 } from "./dossiers";
 import {
   buildTapeFromPositions,
+  computeMarketFlowMetrics,
   extractCoDirectionalBuyers,
   fetchActiveNonSportsEvents,
   fetchGammaProfile,
@@ -240,12 +241,16 @@ export async function runLiveAudit(rawInput: string): Promise<AuditDossier> {
         market = resolved.market;
       }
 
-      // Stage 2: Pull trades & reconstruct economic-view positions
+      // Stage 2: Pull trades & reconstruct economic-view positions + PMIT v3 wash/flow metrics
       const rawTrades = await fetchMarketTrades(market.conditionId);
       const positions = reconstructEconPositions(rawTrades);
       if (positions.length === 0) {
         throw new Error(`No directional fills reconstructed for "${market.question}"`);
       }
+      market = {
+        ...market,
+        flowMetrics: computeMarketFlowMetrics(rawTrades, positions),
+      };
 
       // Rank directional buyers by empirical anomaly score (penalizing 90c+ bond carry)
       const rankedPositions = [...positions]

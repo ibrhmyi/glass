@@ -89,6 +89,18 @@ export function ExportStudioDialog({ open, onClose, dossier, cloud }: Props) {
     }
   };
 
+  const handleDownloadJson = () => {
+    const blob = new Blob([JSON.stringify(dossier, null, 2)], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `glass_dossier_${dossier.id}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  };
+
   const handleDownloadPng = () => {
     const c = document.createElement("canvas");
     renderStaticCard(c, dossier, cloud, aspect);
@@ -263,6 +275,15 @@ export function ExportStudioDialog({ open, onClose, dossier, cloud }: Props) {
             >
               {recording ? `RENDERING 12S 60FPS... ${recordProgress}%` : "EXPORT 12S 60FPS VIDEO"}
             </button>
+            <button
+              type="button"
+              className="gl-btn-ghost"
+              onClick={handleDownloadJson}
+              disabled={recording}
+              style={{ border: "1px solid var(--gl-rule-strong)" }}
+            >
+              DOWNLOAD JSON
+            </button>
           </div>
           <div className="gl-micro" style={{ color: "var(--gl-faint)" }}>
             CLI H.264 1080P60 MP4: npm run bot:render -- --dossier {dossier.id}
@@ -340,9 +361,20 @@ export function ExportStudioDialog({ open, onClose, dossier, cloud }: Props) {
                 : " · DEEP PERMALINK"}{" "}
               · ZERO EMOJIS
             </span>
-            <button type="button" className="gl-btn" onClick={handleCopyText}>
-              {copied === "COPY_OK" ? "COPIED" : "COPY TEXT"}
-            </button>
+            <div style={{ display: "flex", gap: 8 }}>
+              <a
+                href={`https://x.com/intent/tweet?text=${encodeURIComponent(activeCopyText)}`}
+                target="_blank"
+                rel="noreferrer"
+                className="gl-btn-ghost"
+                style={{ border: "1px solid var(--gl-rule-strong)" }}
+              >
+                OPEN IN X ↗
+              </a>
+              <button type="button" className="gl-btn" onClick={handleCopyText}>
+                {copied === "COPY_OK" ? "COPIED" : "COPY TEXT"}
+              </button>
+            </div>
           </div>
 
           <div

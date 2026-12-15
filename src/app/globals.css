@@ -16,8 +16,8 @@
     --gl-signal-cluster: #f0c674;
     --gl-signal-wire: #7aa2f7;
     --gl-signal-loss: #c96b63;
-    --gl-sans: var(--font-ibm-plex-sans), "IBM Plex Sans", -apple-system, BlinkMacSystemFont, sans-serif;
-    --gl-mono: var(--font-ibm-plex-mono), "IBM Plex Mono", "Fragment Mono", ui-monospace, SFMono-Regular, monospace;
+    --gl-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+    --gl-mono: "IBM Plex Mono", "Fragment Mono", ui-monospace, SFMono-Regular, monospace;
   }
 }
 

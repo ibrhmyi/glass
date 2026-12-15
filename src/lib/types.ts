@@ -133,6 +133,23 @@ export interface WireClock {
   headlines: WireHeadline[];
 }
 
+export interface SiblingRung {
+  conditionId: string;
+  question: string;
+  yesPrice: number | null;
+  volumeUsdc: number;
+}
+
+export interface MarketFlowMetrics {
+  yesBuyUsdc: number;
+  noBuyUsdc: number;
+  netFlowImbalance: number; // [-1..+1]
+  uniqueBuyers: number;
+  fullSetStrippedUsdc: number;
+  washFlaggedFills: number;
+  washSharePct: number;
+}
+
 export interface MarketInfo {
   conditionId: string;
   question: string;
@@ -146,6 +163,8 @@ export interface MarketInfo {
   ladderRungs: number;
   isShortestSufficient: boolean;
   endDateUtc?: string | null;
+  siblings?: SiblingRung[];
+  flowMetrics?: MarketFlowMetrics;
 }
 
 export interface FocalPosition {

@@ -584,6 +584,30 @@ export function GlassApp({ initialDossier, initialReplays, isPermalinkView }: Pr
         </div>
       </section>
 
+      {/* Event Sibling Rungs Switcher (Multi-Market Events / Date Ladders) */}
+      {dossier.market.siblings && dossier.market.siblings.length > 1 && (
+        <section className="gl-substrip" aria-label="Event sibling markets and ladder rungs">
+          <span className="gl-micro" style={{ marginInlineEnd: 4 }}>
+            EVENT SIBLING RUNGS ({dossier.market.siblings.length}):
+          </span>
+          {dossier.market.siblings.map((s) => (
+            <button
+              key={s.conditionId}
+              type="button"
+              className="gl-buyer-pill"
+              data-active={
+                s.conditionId.toLowerCase() === dossier.market.conditionId.toLowerCase()
+              }
+              onClick={() => runAudit(s.conditionId)}
+              title={s.question}
+            >
+              {s.question.length > 36 ? `${s.question.slice(0, 34)}...` : s.question}
+              {s.yesPrice !== null ? ` · ${(s.yesPrice * 100).toFixed(0)}c` : ""}
+            </button>
+          ))}
+        </section>
+      )}
+
       {/* Top Market Directional Buyers Switcher (Live Audits) */}
       {dossier.topBuyers && dossier.topBuyers.length > 1 && (
         <section className="gl-substrip" aria-label="Switch focal wallet on this market">
@@ -691,6 +715,35 @@ export function GlassApp({ initialDossier, initialReplays, isPermalinkView }: Pr
       <section className="gl-verdict-prose">
         <strong>Empirical summary:</strong> {dossier.verdict.summary}
       </section>
+
+      {/* PMIT v3 Order-Flow Imbalance & Wash-Trade Hygiene Strip */}
+      {dossier.market.flowMetrics && (
+        <section className="gl-substrip" aria-label="Order-book flow imbalance and wash-trade hygiene">
+          <span className="gl-micro text-ink">ORDER-FLOW HYGIENE (PMIT V3):</span>
+          <span className="gl-tag tabular">
+            YES FLOW {fmtUsd(dossier.market.flowMetrics.yesBuyUsdc)} vs NO{" "}
+            {fmtUsd(dossier.market.flowMetrics.noBuyUsdc)}
+          </span>
+          <span className="gl-tag tabular">
+            NET IMBALANCE {dossier.market.flowMetrics.netFlowImbalance >= 0 ? "+" : ""}
+            {Math.round(dossier.market.flowMetrics.netFlowImbalance * 100)}%
+          </span>
+          <span className="gl-tag tabular">
+            {dossier.market.flowMetrics.uniqueBuyers} NET DIRECTIONAL BUYERS
+          </span>
+          <span className="gl-tag tabular">
+            FULL-SET ARB STRIPPED {fmtUsd(dossier.market.flowMetrics.fullSetStrippedUsdc)}
+          </span>
+          <span
+            className={`gl-tag tabular ${
+              dossier.market.flowMetrics.washSharePct >= 5 ? "gl-tag-cluster" : ""
+            }`}
+          >
+            WASH / RECIPROCAL FILLS {dossier.market.flowMetrics.washSharePct.toFixed(1)}% (
+            {dossier.market.flowMetrics.washFlaggedFills})
+          </span>
+        </section>
+      )}
 
       {/* Wallet Open Portfolio & Burner Concentration Strip */}
       {dossier.walletPortfolio && (
