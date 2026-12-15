@@ -99,18 +99,122 @@
   /* Minimal Top Bar */
   .gl-topbar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 16px;
-    padding-block: 16px;
+    gap: 12px 16px;
+    padding-block: 14px;
     border-block-end: 1px solid var(--gl-rule);
   }
 
   .gl-topbar-left,
   .gl-topbar-right {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 14px;
+    gap: 12px;
+  }
+
+  .gl-live-dot {
+    display: inline-block;
+    inline-size: 7px;
+    block-size: 7px;
+    border-radius: 50%;
+    background: var(--gl-signal-win);
+    margin-inline-end: 6px;
+  }
+
+  /* Screener Pulse Strip */
+  .gl-pulse-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    border: 1px solid var(--gl-rule);
+    margin-block: 20px;
+    background: var(--gl-bg);
+  }
+
+  .gl-pulse-card {
+    text-align: start;
+    padding: 14px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    transition: background-color 120ms ease;
+  }
+
+  .gl-pulse-card:not(:first-child) {
+    border-inline-start: 1px solid var(--gl-rule);
+  }
+
+  .gl-pulse-card:hover {
+    background: var(--gl-surface);
+  }
+
+  .gl-pulse-card[data-active="true"] {
+    background: var(--gl-surface);
+    box-shadow: inset 0 -2px 0 0 var(--gl-ink);
+  }
+
+  .gl-pulse-num {
+    font-family: var(--gl-mono);
+    font-size: 24px;
+    font-weight: 500;
+    line-height: 1.15;
+    color: var(--gl-ink);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .gl-pulse-label {
+    font-size: 12px;
+    color: var(--gl-muted);
+  }
+
+  /* Screener Tabs + Filter Bar */
+  .gl-screener-nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    border-block-end: 1px solid var(--gl-rule);
+    padding-block-end: 10px;
+    margin-block-end: 14px;
+  }
+
+  .gl-filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-block-end: 14px;
+  }
+
+  .gl-filter-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .gl-row-click {
+    transition: background-color 100ms ease;
+  }
+
+  .gl-row-click:hover {
+    background: var(--gl-surface-hover);
+  }
+
+  @media (max-width: 860px) {
+    .gl-pulse-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .gl-pulse-card:nth-child(3) {
+      border-inline-start: none;
+    }
+    .gl-pulse-card:nth-child(n + 3) {
+      border-block-start: 1px solid var(--gl-rule);
+    }
   }
 
   .gl-brand {

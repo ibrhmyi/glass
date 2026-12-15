@@ -65,11 +65,9 @@ async function main() {
       // Wait for PMIT cloud & canvases to settle
       await page.waitForTimeout(800);
 
-      // Verify Landmark Case Studies tab & US-Iran Strike Cluster (default initial hero)
-      await page.getByRole("tab", { name: /Landmark Case Studies/i }).click();
-      await page.waitForTimeout(200);
-      await page.getByRole("button", { name: /US-Iran Cluster/i }).click();
-      await page.waitForTimeout(600);
+      // Switch to Deep Audit tab to verify all 3 Retina canvases
+      await page.getByRole("tab", { name: /Deep Audit/i }).click();
+      await page.waitForTimeout(700);
 
       // Verify all 3 visible canvases have Retina DPR scaling & painted pixels
       const canvasMetrics = await page.evaluate(() => {
@@ -159,7 +157,7 @@ async function main() {
         if (msg.type() === "error") consoleErrors.push(`[mobile] ${msg.text()}`);
       });
       await mobPage.goto(`${ORIGIN}/glass`, { waitUntil: "load" });
-      await mobPage.waitForSelector("h2.gl-report-question");
+      await mobPage.waitForSelector(".gl-pulse-grid");
       await mobPage.waitForTimeout(700);
       await mobPage.screenshot({
         path: path.join(OUT_DIR, "mobile_390x844.png"),
