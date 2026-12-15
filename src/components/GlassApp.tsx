@@ -405,7 +405,7 @@ export function GlassApp({ initialDossier, initialReplays, isPermalinkView }: Pr
             rel="noreferrer"
             className="gl-btn-ghost"
           >
-            POLYMARKET &nearr;
+            POLYMARKET ↗
           </a>
           <button
             type="button"

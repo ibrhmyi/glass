@@ -591,6 +591,10 @@ export function buildTapeFromPositions(
   siblingWallets: Set<string>,
   wireTs: number | null
 ): TapeData {
+  // Always plot contract YES probability (convert NO fills via yesPrice = 1 - price, matching PMIT v3 step3_tape.py)
+  const toYesProb = (price: number, outcomeIndex: number) =>
+    Math.max(0.005, Math.min(0.995, outcomeIndex === 0 ? price : 1 - price));
+
   const fills: TapeFill[] = [];
   for (const pos of positions.slice(0, 60)) {
     const role: TapeFill["role"] =
@@ -599,12 +603,11 @@ export function buildTapeFromPositions(
         : siblingWallets.has(pos.wallet)
         ? "sibling"
         : "other";
-    // For focal & siblings include every buy fill; for other wallets include top fills to keep canvas crisp
-    const selected = role === "other" ? pos.fills.slice(0, 3) : pos.fills.slice(0, 25);
+    const selected = role === "other" ? pos.fills.slice(0, 4) : pos.fills.slice(0, 25);
     for (const fl of selected) {
       fills.push({
         ts: fl.ts,
-        price: fl.price,
+        price: Math.round(toYesProb(fl.price, pos.outcomeIndex) * 10000) / 10000,
         usdc: fl.usdc,
         wallet: pos.wallet,
         role,
@@ -623,7 +626,7 @@ export function buildTapeFromPositions(
   const nBuckets = 56;
   const step = (endTs - startTs) / nBuckets;
   const priceSeries: TapePricePoint[] = [];
-  let lastP = focal.firstPrice || 0.5;
+  let lastP = toYesProb(focal.firstPrice || 0.5, focal.outcomeIndex);
 
   for (let i = 0; i < nBuckets; i++) {
     const bStart = Math.round(startTs + i * step);

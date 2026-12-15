@@ -386,19 +386,40 @@ export async function runLiveAudit(rawInput: string): Promise<AuditDossier> {
   };
 }
 
-export async function scanLiveRadar(maxCandidates = 14): Promise<{
+export async function scanLiveRadar(maxCandidates = 18): Promise<{
   entries: RadarEntry[];
   topDossier: AuditDossier | null;
   liveNetworkReachable: boolean;
   note?: string;
 }> {
   try {
-    const events = await fetchActiveNonSportsEvents(45);
+    const events = await fetchActiveNonSportsEvents(80);
     const candidateCids: Array<{ cid: string; slug: string }> = [];
+
+    const parseYesPrice = (raw: string | string[] | undefined): number | null => {
+      try {
+        const arr = Array.isArray(raw) ? raw : typeof raw === "string" ? JSON.parse(raw) : [];
+        const p = Number(arr[0]);
+        return Number.isFinite(p) ? p : null;
+      } catch {
+        return null;
+      }
+    };
+
     for (const ev of events) {
-      const topMkt = [...(ev.markets || [])]
-        .filter((m) => Boolean(m.conditionId) && !m.closed)
-        .sort((a, b) => Number(b.volume24hr ?? b.volumeNum ?? 0) - Number(a.volume24hr ?? a.volumeNum ?? 0))[0];
+      // Pick the highest-volume active market with live non-trivial odds (3c..92c) rather than settled 99.9c shells
+      const viable = (ev.markets || [])
+        .filter((m) => {
+          if (!m.conditionId || m.closed) return false;
+          const yp = parseYesPrice(m.outcomePrices);
+          return yp === null || (yp >= 0.03 && yp <= 0.92);
+        })
+        .sort(
+          (a, b) =>
+            Number(b.volume24hr ?? b.volumeNum ?? 0) -
+            Number(a.volume24hr ?? a.volumeNum ?? 0)
+        );
+      const topMkt = viable[0];
       if (topMkt?.conditionId) {
         candidateCids.push({
           cid: topMkt.conditionId.toLowerCase(),
@@ -409,16 +430,16 @@ export async function scanLiveRadar(maxCandidates = 14): Promise<{
     }
 
     const audited: AuditDossier[] = [];
-    // Run in parallel batches of 5 to stay fast
-    for (let i = 0; i < candidateCids.length; i += 5) {
-      const batch = candidateCids.slice(i, i + 5);
+    // Run in parallel batches of 6 to stay fast on Vercel Serverless
+    for (let i = 0; i < candidateCids.length; i += 6) {
+      const batch = candidateCids.slice(i, i + 6);
       const results = await Promise.all(
         batch.map((c) => runLiveAudit(c.cid).catch(() => null))
       );
       for (const r of results) {
         if (
           r &&
-          r.focal.directionalCostUsdc >= 2500 &&
+          r.focal.directionalCostUsdc >= 1500 &&
           r.market.hygieneFlag === "CLEAN" &&
           r.focal.vwapPrice < 0.92
         ) {
