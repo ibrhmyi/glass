@@ -11,7 +11,15 @@ const SPORTS_PATTERNS: RegExp[] = [
 const SHORT_CRYPTO_PATTERNS: RegExp[] = [
   /\b(5m|15m|5-min|15-min|5 minute|15 minute|1-hour|hourly|4-hour)\b.*\b(btc|bitcoin|eth|ethereum|sol|solana|xrp|doge|crypto|up or down)\b/i,
   /\b(btc|bitcoin|eth|ethereum|sol|solana|xrp|doge)\b.*\b(up or down|5m|15m|hourly|at \d{1,2}(:\d{2})?\s*(am|pm)|on [a-z]+ \d{1,2} at \d{1,2})\b/i,
-  /\b(bitcoin|ethereum|solana|xrp)\s+(above|below|up or down)\b.*\b(today|pm|am|et|utc)\b/i,
+  /\b(bitcoin|ethereum|solana|xrp|dogecoin|btc|eth|sol)\s+(above|below|dip to|reach|hit|up or down)\b/i,
+  /\bprice of (bitcoin|ethereum|solana|xrp|dogecoin|btc|eth|sol)\b/i,
+  /\b(bitcoin|ethereum|solana)\b.*\b(dip to|above|below)\s*\$?\d/i,
+];
+
+const MEME_TRIVIA_PATTERNS: RegExp[] = [
+  /\belon musk\b.*\b(tweets?|posts?)\b/i,
+  /\b(highest|lowest)\s+temperature\s+in\b/i,
+  /\b(rainfall|snowfall|weather)\s+in\b/i,
 ];
 
 const SPORTS_CATEGORIES = new Set([
@@ -52,6 +60,9 @@ export function classifyMarketHygiene(
   ) {
     return "SPORTS_PLACEBO_REGIME";
   }
+  if (MEME_TRIVIA_PATTERNS.some((re) => re.test(question))) {
+    return "MEME_TRIVIA_REGIME";
+  }
   return "CLEAN";
 }
 
@@ -78,7 +89,6 @@ export function analyzeDateLadder(
     })
     .filter((s) => s.endDateMs !== null && Number.isFinite(s.endDateMs));
 
-  // Need at least 2 distinct deadlines to constitute a date ladder
   const distinctDates = new Set(
     withDates.map((s) => Math.floor((s.endDateMs as number) / 86_400_000))
   );

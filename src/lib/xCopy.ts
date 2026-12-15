@@ -67,6 +67,9 @@ export function generateXCopy(dossier: AuditDossier): XCopyBundle {
   } else if (verdict.regime === "POST-WIRE SPEED FLOW") {
     flagshipHook = `Speed flow, not clairvoyance: ${focal.walletShort} swept ${sizeStr} ${focal.outcomeLabel} at ${vwapStr} on "${fmtShortQuestion(market.question)}" ${wireClock.leadLagMinutes ?? 0}m after public headlines hit the wire.`;
     flagshipQuestion = `In PMIT, 13 of 40 public claim contradictions were simple wire-clock misreads. How fast does Polymarket reprice breaking headlines now?`;
+  } else if (verdict.regime === "FAVORITE CARRY — MARKET-IMPLIED ODDS") {
+    flagshipHook = `Carry trade, not clairvoyance: ${focal.walletShort} bought ${sizeStr} ${focal.outcomeLabel} at ${vwapStr} on "${fmtShortQuestion(market.question)}" (${((1 / Math.max(0.01, focal.vwapPrice) - 1) * 100).toFixed(1)}% max gross yield).`;
+    flagshipQuestion = `Why do alert bots treat 85c+ consensus carry bets the same as asymmetric 10c pre-wire sweeps?`;
   } else {
     flagshipHook = `Fresh-wallet tape check on "${fmtShortQuestion(market.question)}": ${focal.walletShort} committed ${sizeStr} ${focal.outcomeLabel} at ${vwapStr} (${focal.nPriorMarkets} prior markets).`;
     flagshipQuestion = `When ${verdict.empiricalNoiseFdrPct.toFixed(1)}% of matched fresh-wallet lookalikes in PMIT settled at $0, is solo-wallet sizing signal or denominator blindness?`;

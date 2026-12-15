@@ -44,6 +44,8 @@ export function synthesizeVerdict(inputs: VerdictInputs): {
     siblingCount: graph.siblingCount,
   });
 
+  const impliedLossRatePct = Math.round((1 - Math.max(0.001, Math.min(0.999, focal.vwapPrice))) * 1000) / 10;
+
   const hasCluster =
     graph.directFunderOverlap ||
     graph.syncBridgeCohort ||
@@ -55,11 +57,15 @@ export function synthesizeVerdict(inputs: VerdictInputs): {
     wireClock.leadLagMinutes >= 0 &&
     wireClock.leadLagMinutes <= 360;
 
+  const isFavoriteCarry = !hasCluster && focal.vwapPrice >= 0.8;
+
   let regime: RegimeClass;
   if (isPostWire) {
     regime = "POST-WIRE SPEED FLOW";
   } else if (hasCluster && kRes.tailPercentile >= 95) {
     regime = "COORDINATED PRE-WIRE CLUSTER";
+  } else if (isFavoriteCarry) {
+    regime = "FAVORITE CARRY — MARKET-IMPLIED ODDS";
   } else if (
     !hasCluster &&
     (kRes.tailPercentile >= 97 ||
@@ -73,7 +79,7 @@ export function synthesizeVerdict(inputs: VerdictInputs): {
 
   const priceCents = (focal.vwapPrice * 100).toFixed(1);
   const losersOfTwins = kRes.nearestTwins.filter((t) => !t.won).length;
-  const fdrClause = `In PMIT's matched stratum (${kRes.stratumKey}), ${kRes.lookalikeLoserCount} of ${kRes.matchedUnflaggedTotal} unflagged wallets placed a bet at least this extreme and settled at $0 (${kRes.empiricalNoiseFdrPct.toFixed(1)}% empirical noise base rate).`;
+  const fdrClause = `In PMIT's matched stratum (${kRes.stratumKey}), ${kRes.lookalikeLoserCount} of ${kRes.matchedUnflaggedTotal} unflagged wallets settled at $0 (${kRes.empiricalNoiseFdrPct.toFixed(1)}% empirical loss rate vs. ${impliedLossRatePct.toFixed(1)}% market-implied loss rate).`;
 
   let summary = "";
   if (market.resolved && focal.wonPost !== null) {
@@ -85,6 +91,8 @@ export function synthesizeVerdict(inputs: VerdictInputs): {
     summary = `Timestamped public wire coverage preceded ${focal.walletShort}'s ${fmtUsd(focal.directionalCostUsdc)} entry by ${wireClock.leadLagMinutes}m — consistent with post-wire latency arbitrage rather than pre-public positioning. ${fdrClause}`;
   } else if (regime === "COORDINATED PRE-WIRE CLUSTER") {
     summary = `${focal.walletShort} (${fmtUsd(focal.directionalCostUsdc)} at ${priceCents}c) links on Polygon to ${graph.siblingCount} co-directional sibling buyer(s) prior to any public wire catalyst (${kRes.tailPercentile.toFixed(1)}th PMIT tail). ${fdrClause}`;
+  } else if (regime === "FAVORITE CARRY — MARKET-IMPLIED ODDS") {
+    summary = `${focal.walletShort} bought a heavy favorite (${fmtUsd(focal.directionalCostUsdc)} ${focal.outcomeLabel} at ${priceCents}c — ${((1 / focal.vwapPrice - 1) * 100).toFixed(1)}% max gross carry) with 0 Polygon sibling links. Low $0 rates on 80c+ contracts reflect consensus market odds, not pre-public edge. ${fdrClause}`;
   } else if (regime === "EXTREME SOLO TAIL — UNCLUSTERED") {
     summary = `${focal.walletShort} sits in the ${kRes.tailPercentile.toFixed(1)}th PMIT size/conviction tail (${fmtUsd(focal.directionalCostUsdc)} at ${priceCents}c), with 0 detected Polygon sibling buyers and ${losersOfTwins}/5 nearest PMIT twins settling at $0. ${fdrClause}`;
   } else {
@@ -103,6 +111,7 @@ export function synthesizeVerdict(inputs: VerdictInputs): {
       allegedMatches: kRes.allegedMatches,
       placeboLuckMatches: kRes.placeboLuckMatches,
       empiricalNoiseFdrPct: kRes.empiricalNoiseFdrPct,
+      impliedLossRatePct,
       tailPercentile: kRes.tailPercentile,
       nearestTwins: kRes.nearestTwins,
     },
@@ -122,32 +131,37 @@ export function computeEditorialViralityScore(params: {
   wonPost: boolean | null;
 }): number {
   let score = 0;
-  // Base size appeal (log scale)
   score += Math.min(35, Math.log10(Math.max(params.directionalCostUsdc, 100)) * 7.5);
-  // Market attention / liquidity
-  score += Math.min(20, Math.log10(Math.max(params.marketVolumeUsdc, 1000)) * 3.0);
+  score += Math.min(18, Math.log10(Math.max(params.marketVolumeUsdc, 1000)) * 2.8);
 
   if (params.regime === "COORDINATED PRE-WIRE CLUSTER") {
-    score += 40 + Math.min(15, params.siblingCount * 4);
+    score += 42 + Math.min(15, params.siblingCount * 4);
   } else if (params.resolved && params.wonPost === false && params.directionalCostUsdc >= 15_000) {
-    // Post-mortem wipeout receipt is huge X engagement
     score += 38;
+  } else if (params.regime === "FAVORITE CARRY — MARKET-IMPLIED ODDS") {
+    // Heavily demote 80c-99.9c carry trades in radar ranking
+    score -= 35;
   } else if (params.regime === "SOLO WHALE — HIGH NOISE BASE RATE") {
-    // High contrast debunk hook when fresh wallet puts >= $20k on an attention market
-    if (params.directionalCostUsdc >= 20_000 && params.accountAgeDays <= 14) {
-      score += 28;
+    if (params.directionalCostUsdc >= 15_000 && params.accountAgeDays <= 14) {
+      score += 30;
     } else {
       score += 14;
     }
-    if (params.empiricalNoiseFdrPct >= 80) score += 8;
+    if (params.empiricalNoiseFdrPct >= 75) score += 8;
   } else if (params.regime === "EXTREME SOLO TAIL — UNCLUSTERED") {
-    score += 24;
+    score += 26;
   } else if (params.regime === "POST-WIRE SPEED FLOW") {
     score += 18;
   }
 
-  // Slight boost for crisp non-50/50 odds (either underdog <= 35c or bold conviction)
-  if (params.vwapPrice <= 0.35) score += 6;
+  // Reward asymmetric underdog/mid-range odds (3c..65c)
+  if (params.vwapPrice <= 0.35) score += 12;
+  else if (params.vwapPrice <= 0.65) score += 6;
+  else if (params.vwapPrice >= 0.85) score -= 22;
+
+  // Reward fresh accounts (<= 14d)
+  if (params.accountAgeDays <= 7) score += 10;
+  else if (params.accountAgeDays <= 30) score += 4;
 
   return Math.round(score * 10) / 10;
 }

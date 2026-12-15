@@ -443,10 +443,17 @@ function drawMiniGraph(
       ctx.fill();
     }
 
+    // Radial collision-free label placement (above top half, below bottom half)
+    const placeAbove = n.kind !== "focal" && p.ny < cy - 10;
+    const labelY = placeAbove ? p.ny - 15 : p.ny + 26;
+    ctx.font = `400 ${Math.round(w * 0.0165)}px ${MONO}`;
+    const shortLbl = n.label.length > 22 ? `${n.label.slice(0, 20)}...` : n.label;
+    const lw = ctx.measureText(shortLbl).width;
+    const lx = Math.max(x + 8, Math.min(x + w - lw - 8, p.nx - lw / 2));
+    ctx.fillStyle = "rgba(10,10,10,0.82)";
+    ctx.fillRect(lx - 3, labelY - 12, lw + 6, 16);
     ctx.fillStyle = n.kind === "sibling" ? COLORS.cluster : COLORS.text;
-    ctx.font = `400 ${Math.round(w * 0.017)}px ${MONO}`;
-    const shortLbl = n.label.length > 22 ? `${n.label.slice(0, 21)}...` : n.label;
-    ctx.fillText(shortLbl, p.nx - Math.min(72, shortLbl.length * 3.4), p.ny + 26);
+    ctx.fillText(shortLbl, lx, labelY);
   }
 }
 
@@ -526,9 +533,9 @@ export function renderStaticCard(
       color: COLORS.ink,
     },
     {
-      label: "PMIT FALSE-ALARM BASE RATE",
+      label: "PMIT LOSS BASE RATE (VS IMPLIED)",
       value: `${dossier.verdict.empiricalNoiseFdrPct.toFixed(1)}%`,
-      sub: `${dossier.verdict.lookalikeLoserCount} OF ${dossier.verdict.matchedUnflaggedTotal} MATCHED UNFLAGGED -> $0`,
+      sub: `${dossier.verdict.lookalikeLoserCount}/${dossier.verdict.matchedUnflaggedTotal} UNFLAGGED -> $0 · IMPLIED ${((1 - dossier.focal.vwapPrice) * 100).toFixed(1)}%`,
       color: dossier.verdict.empiricalNoiseFdrPct >= 75 ? COLORS.loss : COLORS.ink,
     },
     {

@@ -336,6 +336,81 @@
     max-inline-size: 1040px;
   }
 
+  /* Top Market Buyers Switcher & Wallet Portfolio Strip */
+  .gl-substrip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+    padding: 10px 0;
+    border-block-end: 1px solid var(--gl-rule);
+  }
+
+  .gl-buyer-pill {
+    font-family: var(--gl-mono);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    padding: 4px 8px;
+    border: 1px solid var(--gl-rule);
+    color: var(--gl-text);
+    transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+  }
+
+  .gl-buyer-pill:hover {
+    border-color: var(--gl-rule-strong);
+    color: var(--gl-ink);
+    background: var(--gl-surface-elevated);
+  }
+
+  .gl-buyer-pill[data-active="true"] {
+    border-color: var(--gl-ink);
+    color: var(--gl-ink);
+    background: var(--gl-surface-elevated);
+  }
+
+  /* Wire-Clock Headlines Bar under Canvas 01 */
+  .gl-wire-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 18px;
+    padding: 10px 14px;
+    border-block-start: 1px solid var(--gl-rule);
+    background: var(--gl-surface-elevated);
+    font-family: var(--gl-mono);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* PMIT v3 Calibration Proof Strip */
+  .gl-proof-strip {
+    display: grid;
+    grid-template-columns: 1.2fr repeat(3, minmax(0, 1fr));
+    border-block-end: 1px solid var(--gl-rule);
+    background: var(--gl-surface-elevated);
+  }
+
+  .gl-proof-cell {
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .gl-proof-cell:not(:first-child) {
+    border-inline-start: 1px solid var(--gl-rule);
+  }
+
+  @media (max-width: 980px) {
+    .gl-proof-strip {
+      grid-template-columns: 1fr;
+    }
+    .gl-proof-cell:not(:first-child) {
+      border-inline-start: none;
+      border-block-start: 1px solid var(--gl-rule);
+    }
+  }
+
   /* Canvas Panels */
   .gl-canvas-section {
     border-block-end: 1px solid var(--gl-rule);

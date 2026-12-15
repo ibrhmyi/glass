@@ -10,6 +10,7 @@ interface Props {
   onPlayingChange: (playing: boolean) => void;
   scrub01: number;
   onScrubChange: (v: number) => void;
+  onHoverWallet?: (wallet: string | null) => void;
 }
 
 const C = {
@@ -45,6 +46,7 @@ export function MicrostructureTapeCanvas({
   onPlayingChange,
   scrub01,
   onScrubChange,
+  onHoverWallet,
 }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -372,6 +374,7 @@ export function MicrostructureTapeCanvas({
       else break;
     }
 
+    onHoverWallet?.(bestFill ? bestFill.wallet : null);
     setHover({
       x: Math.max(padL, Math.min(padL + pw, x)),
       y,
@@ -398,6 +401,7 @@ export function MicrostructureTapeCanvas({
         }}
         onPointerLeave={() => {
           draggingRef.current = false;
+          onHoverWallet?.(null);
           setHover(null);
         }}
         aria-label="Interactive microstructure order-flow tape and wire clock timeline"

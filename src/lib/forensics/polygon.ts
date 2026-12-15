@@ -209,15 +209,26 @@ async function fetchInboundViaEtherscan(
 async function fetchInboundViaPolygonRpc(
   wallets: string[],
   latestBlock: number,
+  focalFirstBuyTsMs: number,
   budget: RpcBudget
 ): Promise<Map<string, InboundTransfer[]>> {
   const byWallet = new Map<string, InboundTransfer[]>();
   for (const w of wallets) byWallet.set(w.toLowerCase(), []);
   if (wallets.length === 0 || latestBlock <= 0) return byWallet;
 
-  // Query recent ~3 days (~125,000 blocks on Polygon PoS ~2.1s block time), chunked safely within RPC limits (45,000 blocks per getLogs)
-  const chunkSize = 45_000;
-  const fromBlock = Math.max(1, latestBlock - chunkSize);
+  // Public Polygon PoS RPCs strictly cap eth_getLogs block span to <= 10,000 blocks per call.
+  // Scan 6 parallel 9,000-block windows (~54,000 blocks = ~31 hours) anchored around focalFirstBuyTsMs or tip!
+  const nowMs = Date.now();
+  const blockTimeMs = 2100;
+  const ageBlocks = Math.max(0, Math.round((nowMs - focalFirstBuyTsMs) / blockTimeMs));
+  // Anchor slightly after focalFirstBuyTsMs so we capture the funding window right BEFORE entry
+  const anchorTip =
+    ageBlocks > 18_000 && ageBlocks < 3_000_000
+      ? Math.min(latestBlock, latestBlock - ageBlocks + 3_000)
+      : latestBlock;
+
+  const chunkSize = 9_000;
+  const numChunks = 6;
   const toTopics = wallets.map(padTopicAddr);
 
   type RawLog = {
@@ -228,45 +239,60 @@ async function fetchInboundViaPolygonRpc(
     transactionHash: string;
   };
 
-  // One single batched eth_getLogs call across both USDC contracts and ALL target wallets in topics[2]!
-  const logs = await rpcCall<RawLog[]>(
-    "eth_getLogs",
-    [
-      {
-        fromBlock: "0x" + fromBlock.toString(16),
-        toBlock: "0x" + latestBlock.toString(16),
-        address: [USDC_NATIVE, USDC_BRIDGED],
-        topics: [ERC20_TRANSFER_TOPIC, null, toTopics],
-      },
-    ],
-    budget,
-    2600
+  const chunkRanges: Array<[number, number]> = [];
+  for (let i = 0; i < numChunks; i++) {
+    const hi = Math.max(1, anchorTip - i * chunkSize);
+    const lo = Math.max(1, hi - chunkSize + 1);
+    chunkRanges.push([lo, hi]);
+    if (lo === 1) break;
+  }
+
+  // Parallel RPC-safe chunked eth_getLogs (6 lightweight calls total, well inside 24-call budget)
+  const chunkResults = await Promise.all(
+    chunkRanges.map(([lo, hi]) =>
+      rpcCall<RawLog[]>(
+        "eth_getLogs",
+        [
+          {
+            fromBlock: "0x" + lo.toString(16),
+            toBlock: "0x" + hi.toString(16),
+            address: [USDC_NATIVE, USDC_BRIDGED],
+            topics: [ERC20_TRANSFER_TOPIC, null, toTopics],
+          },
+        ],
+        budget,
+        2400
+      )
+    )
   );
 
-  if (!Array.isArray(logs)) return byWallet;
-
-  // Approximate block timestamps using latestBlock & Polygon ~2.1s avg block time (zero extra RPC calls!)
-  const nowMs = Date.now();
-  for (const log of logs) {
-    if (!log.topics || log.topics.length < 3) continue;
-    const from = unpadTopicAddr(log.topics[1]);
-    const to = unpadTopicAddr(log.topics[2]);
-    const rawVal = BigInt(log.data || "0x0");
-    const amt = Number(rawVal) / 1e6;
-    if (amt < 50) continue;
-    const bn = parseInt(log.blockNumber, 16);
-    const estTs = nowMs - Math.max(0, latestBlock - bn) * 2100;
-    const arr = byWallet.get(to);
-    if (arr) {
-      arr.push({
-        from,
-        to,
-        amountUsd: Math.round(amt * 100) / 100,
-        ts: estTs,
-        blockNumber: bn,
-        tx: log.transactionHash,
-        token: log.address.toLowerCase() === USDC_NATIVE ? "USDC" : "USDC.e",
-      });
+  const seenTx = new Set<string>();
+  for (const logs of chunkResults) {
+    if (!Array.isArray(logs)) continue;
+    for (const log of logs) {
+      if (!log.topics || log.topics.length < 3) continue;
+      const from = unpadTopicAddr(log.topics[1]);
+      const to = unpadTopicAddr(log.topics[2]);
+      const rawVal = BigInt(log.data || "0x0");
+      const amt = Number(rawVal) / 1e6;
+      if (amt < 50) continue;
+      const dedupKey = `${log.transactionHash}:${from}:${to}:${Math.round(amt)}`;
+      if (seenTx.has(dedupKey)) continue;
+      seenTx.add(dedupKey);
+      const bn = parseInt(log.blockNumber, 16);
+      const estTs = nowMs - Math.max(0, latestBlock - bn) * blockTimeMs;
+      const arr = byWallet.get(to);
+      if (arr) {
+        arr.push({
+          from,
+          to,
+          amountUsd: Math.round(amt * 100) / 100,
+          ts: estTs,
+          blockNumber: bn,
+          tx: log.transactionHash,
+          token: log.address.toLowerCase() === USDC_NATIVE ? "USDC" : "USDC.e",
+        });
+      }
     }
   }
   return byWallet;
@@ -330,6 +356,7 @@ export async function tracePolygonFundingConstellation(
           transfersByWallet = await fetchInboundViaPolygonRpc(
             targetWallets,
             latestBlock,
+            focalFirstBuyTsMs,
             budget
           );
         }

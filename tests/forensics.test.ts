@@ -18,6 +18,14 @@ test("Gate 2: Market hygiene classifier flags sports and short-horizon crypto ca
     "SHORT_CRYPTO_PLACEBO_REGIME"
   );
   assert.equal(
+    classifyMarketHygiene("Will Bitcoin dip to $36,000 December 14-20?", "crypto"),
+    "SHORT_CRYPTO_PLACEBO_REGIME"
+  );
+  assert.equal(
+    classifyMarketHygiene("Will Elon Musk post 360-379 tweets this week?", "culture"),
+    "MEME_TRIVIA_REGIME"
+  );
+  assert.equal(
     classifyMarketHygiene("Will the Federal Reserve cut rates at the March 2026 FOMC meeting?", "economics"),
     "CLEAN"
   );

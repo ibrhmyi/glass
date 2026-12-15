@@ -2,9 +2,39 @@ export type RegimeClass =
   | "COORDINATED PRE-WIRE CLUSTER"
   | "EXTREME SOLO TAIL — UNCLUSTERED"
   | "SOLO WHALE — HIGH NOISE BASE RATE"
+  | "FAVORITE CARRY — MARKET-IMPLIED ODDS"
   | "POST-WIRE SPEED FLOW";
 
-export type HygieneFlag = "CLEAN" | "SPORTS_PLACEBO_REGIME" | "SHORT_CRYPTO_PLACEBO_REGIME";
+export type HygieneFlag =
+  | "CLEAN"
+  | "SPORTS_PLACEBO_REGIME"
+  | "SHORT_CRYPTO_PLACEBO_REGIME"
+  | "MEME_TRIVIA_REGIME";
+
+export interface TopBuyerSummary {
+  wallet: string;
+  walletShort: string;
+  outcomeLabel: string;
+  directionalCostUsdc: number;
+  vwapPrice: number;
+  takerShare: number;
+  nBuyFills: number;
+  signalRebuy15x: boolean;
+  anomalyRankScore: number;
+  firstBuyUtc: string;
+}
+
+export interface WalletPortfolioContext {
+  openPositionsCount: number;
+  totalPortfolioValueUsdc: number;
+  totalUnrealizedPnlUsdc: number;
+  topOtherMarkets: Array<{
+    title: string;
+    outcome: string;
+    currentValueUsdc: number;
+    pnlUsdc: number;
+  }>;
+}
 
 export type VolumeBucket = "low" | "mid" | "high" | "mega";
 export type PriceBand = "deep_otm" | "otm" | "mid" | "fav";
@@ -142,6 +172,7 @@ export interface EmpiricalVerdict {
   allegedMatches: number;
   placeboLuckMatches: number;
   empiricalNoiseFdrPct: number;
+  impliedLossRatePct?: number;
   tailPercentile: number;
   nearestTwins: PmitTwin[];
 }
@@ -157,6 +188,8 @@ export interface AuditDossier {
   latencyMs?: number;
   market: MarketInfo;
   focal: FocalPosition;
+  topBuyers?: TopBuyerSummary[];
+  walletPortfolio?: WalletPortfolioContext | null;
   wireClock: WireClock;
   verdict: EmpiricalVerdict;
   benchmarks: {

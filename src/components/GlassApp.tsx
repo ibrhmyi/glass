@@ -8,6 +8,7 @@ import {
   PMIT_CORPUS_TAG,
   PMIT_VERSION_LABEL,
   PUBLIC_ORIGIN,
+  withBasePath,
 } from "@/lib/config";
 import { tapeSound } from "@/lib/sound";
 import type { AuditDossier, PmitCloudData, RadarEntry } from "@/lib/types";
@@ -19,25 +20,10 @@ import { FundingConstellationCanvas } from "./canvases/FundingConstellationCanva
 import { MicrostructureTapeCanvas } from "./canvases/MicrostructureTapeCanvas";
 import { ExportStudioDialog } from "./ExportStudioDialog";
 
-interface ReplaySummary {
-  id: string;
-  shortLabel: string;
-  caseId?: string;
-  caseGrade?: string;
-  investigationOutcome?: string;
-  question: string;
-  walletShort: string;
-  directionalCostUsdc: number;
-  vwapPrice: number;
-  regime: string;
-  empiricalNoiseFdrPct: number;
-  wonPost: boolean | null;
-  pnlUsdcPost: number | null;
-}
-
 interface Props {
   initialDossier: AuditDossier;
   initialReplays: AuditDossier[];
+  isPermalinkView?: boolean;
 }
 
 type FeedTab = "anomalies" | "receipts" | "benchmarks";
@@ -50,11 +36,19 @@ function fmtUsd(v: number): string {
   return `${sign}$${Math.round(abs).toLocaleString("en-US")}`;
 }
 
-export function GlassApp({ initialDossier, initialReplays }: Props) {
+function fmtDeltaMin(deltaMin: number): string {
+  const abs = Math.abs(deltaMin);
+  const h = Math.floor(abs / 60);
+  const m = abs % 60;
+  const dur = h > 0 ? `${h}h ${m}m` : `${m}m`;
+  return deltaMin < 0 ? `${dur} PRE-WIRE` : `+${dur} POST-WIRE`;
+}
+
+export function GlassApp({ initialDossier, initialReplays, isPermalinkView }: Props) {
   const [dossier, setDossier] = useState<AuditDossier>(initialDossier);
   const [replays] = useState<AuditDossier[]>(initialReplays);
   const [cloud, setCloud] = useState<PmitCloudData | null>(null);
-  const [feedTab, setFeedTab] = useState<FeedTab>("benchmarks");
+  const [feedTab, setFeedTab] = useState<FeedTab>("anomalies");
   const [anomalies, setAnomalies] = useState<RadarEntry[]>([]);
   const [receipts, setReceipts] = useState<RadarEntry[]>([]);
   const [radarStatus, setRadarStatus] = useState<"SCANNING" | "LIVE" | "PMIT_FALLBACK">("SCANNING");
@@ -70,8 +64,22 @@ export function GlassApp({ initialDossier, initialReplays }: Props) {
   const [soloCanvas, setSoloCanvas] = useState<0 | 1 | 2 | 3>(0);
   const [studioOpen, setStudioOpen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [highlightedWallet, setHighlightedWallet] = useState<string | null>(null);
 
   const inputRef = useRef<HTMLInputElement>(null);
+
+  // Keep browser address bar synced with active dossier permalink
+  const syncUrlToDossier = useCallback((id: string) => {
+    if (typeof window === "undefined") return;
+    try {
+      const target = withBasePath(`/d/${encodeURIComponent(id)}`);
+      if (window.location.pathname !== target) {
+        window.history.replaceState(null, "", target);
+      }
+    } catch {
+      // Ignore history errors in restricted contexts
+    }
+  }, []);
 
   // Load 7,556-point PMIT denominator cloud asynchronously
   useEffect(() => {
@@ -87,7 +95,7 @@ export function GlassApp({ initialDossier, initialReplays }: Props) {
     };
   }, []);
 
-  // Load Live 24h Radar & Resolved Receipts
+  // Load Live 24h Non-Sports Radar & Resolved Receipts
   useEffect(() => {
     let active = true;
     fetch(apiUrl("/radar"))
@@ -101,30 +109,39 @@ export function GlassApp({ initialDossier, initialReplays }: Props) {
           } | null
         ) => {
           if (!active || !data) return;
-          setAnomalies(data.anomalies || []);
+          const liveList = data.anomalies || [];
+          setAnomalies(liveList);
           setReceipts(data.receipts || []);
-          setRadarStatus(data.liveNetworkReachable ? "LIVE" : "PMIT_FALLBACK");
+          const isLive = Boolean(data.liveNetworkReachable && liveList.length > 0);
+          setRadarStatus(isLive ? "LIVE" : "PMIT_FALLBACK");
+          if (!isLive) {
+            setFeedTab("benchmarks");
+          }
         }
       )
       .catch(() => {
-        if (active) setRadarStatus("PMIT_FALLBACK");
+        if (active) {
+          setRadarStatus("PMIT_FALLBACK");
+          setFeedTab("benchmarks");
+        }
       });
     return () => {
       active = false;
     };
-  }, []);
+  }, [isPermalinkView]);
 
   const runAudit = useCallback(
-    async (raw: string) => {
+    async (raw: string, shouldSyncUrl = true) => {
       const trimmed = raw.trim();
       if (!trimmed) return;
-      // Fast local switch if matching a compiled PMIT replay
       const localReplay = replays.find((r) => r.id === trimmed || r.caseId === trimmed);
       if (localReplay) {
         setDossier(localReplay);
         setScrub01(1);
         setPlaying(false);
         setErrorMsg(null);
+        setHighlightedWallet(null);
+        if (shouldSyncUrl) syncUrlToDossier(localReplay.id);
         return;
       }
 
@@ -136,16 +153,19 @@ export function GlassApp({ initialDossier, initialReplays }: Props) {
         if (!res.ok) {
           throw new Error(json.error || `Audit failed (${res.status})`);
         }
-        setDossier(json as AuditDossier);
+        const nextDossier = json as AuditDossier;
+        setDossier(nextDossier);
         setScrub01(0);
         setPlaying(true);
+        setHighlightedWallet(null);
+        if (shouldSyncUrl) syncUrlToDossier(nextDossier.id);
       } catch (err) {
         setErrorMsg(err instanceof Error ? err.message : "Could not complete live audit");
       } finally {
         setLoading(false);
       }
     },
-    [replays]
+    [replays, syncUrlToDossier]
   );
 
   const toggleSound = useCallback(() => {
@@ -156,7 +176,7 @@ export function GlassApp({ initialDossier, initialReplays }: Props) {
     });
   }, []);
 
-  // Keyboard precision shortcuts: /, 1/2/3, Space, E, M
+  // Keyboard precision shortcuts: /, 1/2/3, 0, Space, E, M
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -210,9 +230,13 @@ export function GlassApp({ initialDossier, initialReplays }: Props) {
       : "gl-tag";
 
   const losingTwins = dossier.verdict.nearestTwins.filter((t) => !t.won).length;
+  const impliedLossPct =
+    dossier.verdict.impliedLossRatePct ??
+    Math.round((1 - Math.max(0.001, Math.min(0.999, dossier.focal.vwapPrice))) * 1000) / 10;
 
   const activeFeedList: Array<{
     id: string;
+    auditQuery: string;
     topTag: string;
     title: string;
     meta: string;
@@ -221,6 +245,7 @@ export function GlassApp({ initialDossier, initialReplays }: Props) {
     feedTab === "benchmarks"
       ? replays.map((r) => ({
           id: r.id,
+          auditQuery: r.id,
           topTag: `${r.caseGrade || "PMIT"} · ${r.shortLabel || r.caseId}`,
           title: r.market.question,
           meta: `${fmtUsd(r.focal.directionalCostUsdc)} @ ${(r.focal.vwapPrice * 100).toFixed(1)}c · ${
@@ -233,18 +258,27 @@ export function GlassApp({ initialDossier, initialReplays }: Props) {
               ? "loss"
               : "default",
         }))
-      : (feedTab === "anomalies" ? anomalies : receipts).map((e) => ({
-          id: e.id,
-          topTag: `${e.regime.split(" ")[0]} · FDR ${e.empiricalNoiseFdrPct.toFixed(0)}%`,
-          title: e.question,
-          meta: `${e.walletShort} · ${fmtUsd(e.directionalCostUsdc)} @ ${(e.vwapPrice * 100).toFixed(1)}c`,
-          accent:
-            e.regime === "COORDINATED PRE-WIRE CLUSTER"
-              ? "cluster"
-              : e.resolved && e.wonPost === false
-              ? "loss"
-              : "default",
-        }));
+      : (feedTab === "anomalies" ? anomalies : receipts).map((e) => {
+          const isReplay = e.id.startsWith("pmit-");
+          return {
+            id: e.id,
+            // Stateless conditionId + wallet query works across cold Vercel Lambdas
+            auditQuery: isReplay ? e.id : `${e.conditionId} ${e.wallet}`,
+            topTag: `${e.regime.split(" ")[0]} · LOSS ${e.empiricalNoiseFdrPct.toFixed(0)}%${
+              e.siblingCount > 0 ? ` · ${e.siblingCount} SIB` : ""
+            }`,
+            title: e.question,
+            meta: `${e.walletShort} · ${fmtUsd(e.directionalCostUsdc)} @ ${(e.vwapPrice * 100).toFixed(1)}c · ${e.accountAgeDays.toFixed(0)}d`,
+            accent:
+              e.regime === "COORDINATED PRE-WIRE CLUSTER"
+                ? "cluster"
+                : e.resolved && e.wonPost === false
+                ? "loss"
+                : "default",
+          };
+        });
+
+  const focalFirstBuyMs = Date.parse(dossier.focal.firstBuyUtc) || 0;
 
   return (
     <div className="gl-shell">
@@ -257,16 +291,16 @@ export function GlassApp({ initialDossier, initialReplays }: Props) {
           <span className="gl-divider-v" aria-hidden="true" />
           <span className="gl-brand">GLASS</span>
           <span className="gl-micro">
-            CALIBRATED ON {PMIT_VERSION_LABEL} · {PMIT_CORPUS_TAG}
+            {PMIT_VERSION_LABEL} · {PMIT_CORPUS_TAG}
           </span>
         </div>
         <div className="gl-topbar-right">
           <span className="gl-micro">
             {radarStatus === "LIVE"
-              ? "24H NON-SPORTS SCAN: LIVE"
+              ? `24H NON-SPORTS RADAR: LIVE (${anomalies.length})`
               : radarStatus === "SCANNING"
-              ? "24H NON-SPORTS SCAN..."
-              : "24H SCAN · PMIT KERNEL READY"}
+              ? "24H NON-SPORTS RADAR: SCANNING..."
+              : "PMIT BENCHMARK MODE"}
           </span>
           <button type="button" className="gl-btn-ghost" onClick={toggleSound}>
             SOUND: {soundOn ? "ON" : "OFF"} [M]
@@ -311,7 +345,7 @@ export function GlassApp({ initialDossier, initialReplays }: Props) {
                 setTimeout(() => runAudit(pasted), 30);
               }
             }}
-            placeholder="Paste Polymarket URL, condition ID, or 0x wallet... (press / to focus)"
+            placeholder="Paste Polymarket URL, condition ID, or 0x wallet (or 'conditionId 0xwallet')... [/]"
             aria-label="Polymarket URL, condition ID, or Polygon wallet address"
           />
           <button type="submit" className="gl-btn" disabled={loading || !query.trim()}>
@@ -365,6 +399,14 @@ export function GlassApp({ initialDossier, initialReplays }: Props) {
           {dossier.latencyMs !== undefined && (
             <span className="gl-micro tabular">{dossier.latencyMs}MS</span>
           )}
+          <a
+            href={`https://polymarket.com/event/${dossier.market.eventSlug}`}
+            target="_blank"
+            rel="noreferrer"
+            className="gl-btn-ghost"
+          >
+            POLYMARKET &nearr;
+          </a>
           <button
             type="button"
             className="gl-btn-ghost"
@@ -381,44 +423,54 @@ export function GlassApp({ initialDossier, initialReplays }: Props) {
 
       {/* Compact Horizontal Dossier Picker */}
       <div className="gl-picker-strip" role="list" aria-label="Available forensic dossiers">
-        {activeFeedList.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            className="gl-picker-item"
-            data-active={dossier.id === item.id}
-            onClick={() => runAudit(item.id)}
-          >
-            <div
-              className={`gl-micro truncate-1 ${
-                item.accent === "cluster"
-                  ? "text-cluster"
-                  : item.accent === "loss"
-                  ? "text-loss"
-                  : ""
-              }`}
+        {activeFeedList.length === 0 && feedTab === "anomalies" ? (
+          <div className="gl-picker-item" style={{ maxWidth: "none", borderRight: "none" }}>
+            <span className="gl-micro">
+              {radarStatus === "SCANNING"
+                ? "SCANNING ACTIVE NON-SPORTS POLYMARKET ORDER FLOW..."
+                : "NO LIVE ANOMALIES MATCHED FILTER — SWITCH TO PMIT BENCHMARK CASES OR PASTE ANY URL ABOVE"}
+            </span>
+          </div>
+        ) : (
+          activeFeedList.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className="gl-picker-item"
+              data-active={dossier.id === item.id}
+              onClick={() => runAudit(item.auditQuery)}
             >
-              {item.topTag}
-            </div>
-            <div
-              className="truncate-1 text-ink"
-              style={{ fontSize: 12, marginTop: 3, fontWeight: 500 }}
-            >
-              {item.title}
-            </div>
-            <div className="gl-micro tabular truncate-1" style={{ marginTop: 3 }}>
-              {item.meta}
-            </div>
-          </button>
-        ))}
+              <div
+                className={`gl-micro truncate-1 ${
+                  item.accent === "cluster"
+                    ? "text-cluster"
+                    : item.accent === "loss"
+                    ? "text-loss"
+                    : ""
+                }`}
+              >
+                {item.topTag}
+              </div>
+              <div
+                className="truncate-1 text-ink"
+                style={{ fontSize: 12, marginTop: 3, fontWeight: 500 }}
+              >
+                {item.title}
+              </div>
+              <div className="gl-micro tabular truncate-1" style={{ marginTop: 3 }}>
+                {item.meta}
+              </div>
+            </button>
+          ))
+        )}
       </div>
 
-      {/* Market Hygiene Banner (Sports / Short-Horizon Crypto Placebo Warning) */}
+      {/* Market Hygiene Banner (Sports / Short-Horizon Crypto / Meme Placebo Warning) */}
       {dossier.market.hygieneFlag !== "CLEAN" && (
         <div className="gl-hygiene-banner" role="status">
-          HIGH-VARIANCE PLACEBO / SPORTS REGIME ({dossier.market.hygieneFlag}) — PMIT excludes
-          in-play sports and short-horizon crypto candles from anomaly radar, using them strictly as
-          pure-luck placebos (176 placebo fresh-wallet winners in PMIT v2.0).
+          HIGH-VARIANCE PLACEBO / NON-CORE REGIME ({dossier.market.hygieneFlag}) — PMIT excludes
+          sports, short-horizon crypto candles, and weather/meme trivia from anomaly radar, using
+          them strictly as pure-luck placebos (176 placebo fresh-wallet winners in PMIT).
         </div>
       )}
 
@@ -456,7 +508,14 @@ export function GlassApp({ initialDossier, initialReplays }: Props) {
 
         <div className="gl-micro tabular" style={{ textAlign: "end" }}>
           <div className="text-ink">
-            FOCAL WALLET: {dossier.focal.walletShort}
+            FOCAL WALLET:{" "}
+            <a
+              href={`https://polygonscan.com/address/${dossier.focal.wallet}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {dossier.focal.walletShort}
+            </a>
             {dossier.focal.pseudonym ? ` (${dossier.focal.pseudonym})` : ""}
           </div>
           <div>
@@ -464,6 +523,29 @@ export function GlassApp({ initialDossier, initialReplays }: Props) {
           </div>
         </div>
       </section>
+
+      {/* Top Market Directional Buyers Switcher (Live Audits) */}
+      {dossier.topBuyers && dossier.topBuyers.length > 1 && (
+        <section className="gl-substrip" aria-label="Switch focal wallet on this market">
+          <span className="gl-micro" style={{ marginInlineEnd: 4 }}>
+            TOP DIRECTIONAL BUYERS ON MARKET:
+          </span>
+          {dossier.topBuyers.map((b) => (
+            <button
+              key={b.wallet}
+              type="button"
+              className="gl-buyer-pill"
+              data-active={b.wallet.toLowerCase() === dossier.focal.wallet.toLowerCase()}
+              onMouseEnter={() => setHighlightedWallet(b.wallet)}
+              onMouseLeave={() => setHighlightedWallet(null)}
+              onClick={() => runAudit(`${dossier.market.conditionId} ${b.wallet}`)}
+            >
+              {b.walletShort} · {fmtUsd(b.directionalCostUsdc)} {b.outcomeLabel} @{" "}
+              {(b.vwapPrice * 100).toFixed(0)}c{b.signalRebuy15x ? " [REBUY 1.5X]" : ""}
+            </button>
+          ))}
+        </section>
+      )}
 
       {/* 4-Column Empirical Strip (article-stats hairline grid) */}
       <section className="gl-stats-grid" aria-label="Empirical forensic metrics">
@@ -479,7 +561,7 @@ export function GlassApp({ initialDossier, initialReplays }: Props) {
                 ? "text-loss"
                 : ""
             }`}
-            style={{ fontSize: "clamp(15px, 1.5vw, 18px)", letterSpacing: "0.03em" }}
+            style={{ fontSize: "clamp(14px, 1.45vw, 17px)", letterSpacing: "0.03em" }}
           >
             {dossier.verdict.regime}
           </span>
@@ -489,17 +571,20 @@ export function GlassApp({ initialDossier, initialReplays }: Props) {
         </div>
 
         <div className="gl-stat-cell">
-          <span className="gl-micro">PMIT FALSE-ALARM BASE RATE</span>
+          <span className="gl-micro">PMIT LOSS BASE RATE (VS IMPLIED)</span>
           <span
             className={`gl-stat-value ${
               dossier.verdict.empiricalNoiseFdrPct >= 75 ? "text-loss" : ""
             }`}
           >
-            {dossier.verdict.empiricalNoiseFdrPct.toFixed(1)}%
+            {dossier.verdict.empiricalNoiseFdrPct.toFixed(1)}%{" "}
+            <span style={{ fontSize: 13, color: "var(--gl-muted)", fontWeight: 400 }}>
+              (IMP {impliedLossPct.toFixed(1)}%)
+            </span>
           </span>
           <span className="gl-stat-sub">
             {dossier.verdict.lookalikeLoserCount} OF {dossier.verdict.matchedUnflaggedTotal} MATCHED
-            UNFLAGGED &rarr; $0
+            ({dossier.verdict.stratumKey}) &rarr; $0
           </span>
         </div>
 
@@ -532,7 +617,7 @@ export function GlassApp({ initialDossier, initialReplays }: Props) {
           <span className="gl-stat-sub">
             {dossier.graph.cappedHubs} CAPPED HUB(S)
             {dossier.wireClock.leadLagMinutes !== null
-              ? ` · WIRE Δ ${dossier.wireClock.leadLagMinutes > 0 ? "+" : ""}${dossier.wireClock.leadLagMinutes}M`
+              ? ` · ${fmtDeltaMin(dossier.wireClock.leadLagMinutes)}`
               : ""}
           </span>
         </div>
@@ -542,6 +627,34 @@ export function GlassApp({ initialDossier, initialReplays }: Props) {
       <section className="gl-verdict-prose">
         <strong>Empirical summary:</strong> {dossier.verdict.summary}
       </section>
+
+      {/* Wallet Open Portfolio & Burner Detector (when available on live audits) */}
+      {dossier.walletPortfolio && (
+        <section className="gl-substrip" aria-label="Wallet open portfolio context">
+          <span className="gl-micro text-ink">
+            WALLET PORTFOLIO ({dossier.focal.walletShort}):
+          </span>
+          <span className="gl-tag tabular">
+            {dossier.walletPortfolio.openPositionsCount} OPEN POSITIONS
+          </span>
+          <span className="gl-tag tabular">
+            TOTAL VALUE {fmtUsd(dossier.walletPortfolio.totalPortfolioValueUsdc)}
+          </span>
+          <span
+            className={`gl-tag tabular ${
+              dossier.walletPortfolio.totalUnrealizedPnlUsdc < 0 ? "gl-tag-loss" : ""
+            }`}
+          >
+            UNREALIZED PNL {dossier.walletPortfolio.totalUnrealizedPnlUsdc >= 0 ? "+" : ""}
+            {fmtUsd(dossier.walletPortfolio.totalUnrealizedPnlUsdc)}
+          </span>
+          {dossier.walletPortfolio.topOtherMarkets.slice(0, 2).map((m, idx) => (
+            <span key={idx} className="gl-micro truncate-1" style={{ maxWidth: 280 }}>
+              ALSO: {m.title.slice(0, 38)} ({fmtUsd(m.currentValueUsdc)} {m.outcome})
+            </span>
+          ))}
+        </section>
+      )}
 
       {/* CANVAS A (Hero): Microstructure & Wire-Clock Tape */}
       {(soloCanvas === 0 || soloCanvas === 1) && (
@@ -582,7 +695,36 @@ export function GlassApp({ initialDossier, initialReplays }: Props) {
             onPlayingChange={setPlaying}
             scrub01={scrub01}
             onScrubChange={setScrub01}
+            onHoverWallet={setHighlightedWallet}
           />
+          {/* Timestamped Wire-Clock Headlines Strip */}
+          {dossier.wireClock.headlines.length > 0 && (
+            <div className="gl-wire-bar" aria-label="Timestamped public wire headlines">
+              <span className="text-wire">WIRE CLOCK HEADLINES:</span>
+              {dossier.wireClock.headlines.slice(0, 3).map((h, i) => {
+                const delta =
+                  focalFirstBuyMs > 0 ? Math.round((focalFirstBuyMs - h.ts) / 60_000) : null;
+                return (
+                  <span key={i} className="truncate-1" style={{ maxWidth: 420 }}>
+                    <span style={{ color: "var(--gl-muted)" }}>{h.utc.slice(5, 16)}Z</span>{" "}
+                    {delta !== null && (
+                      <span className={delta > 0 ? "text-wire" : "text-cluster"}>
+                        [{fmtDeltaMin(delta)}]
+                      </span>
+                    )}{" "}
+                    {h.url ? (
+                      <a href={h.url} target="_blank" rel="noreferrer">
+                        {h.title}
+                      </a>
+                    ) : (
+                      <span className="text-ink">{h.title}</span>
+                    )}{" "}
+                    <span style={{ color: "var(--gl-faint)" }}>({h.source})</span>
+                  </span>
+                );
+              })}
+            </div>
+          )}
         </section>
       )}
 
@@ -593,7 +735,8 @@ export function GlassApp({ initialDossier, initialReplays }: Props) {
             <div className="gl-panel" aria-label="PMIT Denominator scatter cloud">
               <div className="gl-panel-head">
                 <span className="gl-micro text-ink">
-                  02 // THE DENOMINATOR ({cloud ? cloud.counts.total.toLocaleString("en-US") : "7,556"} PMIT EPISODES)
+                  02 // THE DENOMINATOR (
+                  {cloud ? cloud.counts.total.toLocaleString("en-US") : "7,556"} PMIT EPISODES)
                 </span>
                 <div style={{ display: "flex", gap: 6 }}>
                   <button
@@ -653,7 +796,11 @@ export function GlassApp({ initialDossier, initialReplays }: Props) {
                   </button>
                 </div>
               </div>
-              <FundingConstellationCanvas dossier={dossier} />
+              <FundingConstellationCanvas
+                dossier={dossier}
+                highlightedWallet={highlightedWallet}
+                onSelectWallet={(w) => runAudit(`${dossier.market.conditionId} ${w}`)}
+              />
             </div>
           )}
         </section>
@@ -727,7 +874,7 @@ export function GlassApp({ initialDossier, initialReplays }: Props) {
                   </td>
                 </tr>
                 <tr>
-                  <th scope="row">Taker Share / Rebuy ≥1.5x</th>
+                  <th scope="row">Taker Share / Rebuy &ge;1.5x</th>
                   <td data-label="Audited" className="num text-ink">
                     {Math.round(dossier.focal.takerShare * 100)}% ·{" "}
                     {dossier.focal.signalRebuy15x ? "YES" : "NO"}
@@ -806,6 +953,39 @@ export function GlassApp({ initialDossier, initialReplays }: Props) {
               </tbody>
             </table>
           </div>
+        </div>
+      </section>
+
+      {/* PMIT v3.0 Calibration Proof Strip — Why Glass Rejects Black-Box "AI Insider Scores" */}
+      <section className="gl-proof-strip" aria-label="PMIT v3.0 validation proof">
+        <div className="gl-proof-cell">
+          <span className="gl-micro text-ink">WHY ZERO BLACK-BOX &ldquo;AI INSIDER SCORES&rdquo;</span>
+          <span style={{ fontSize: 12, color: "var(--gl-text)", lineHeight: 1.55 }}>
+            In PMIT v3.0&rsquo;s clean sourced-cutoff validation (n=58 held-out markets, 6h
+            pre-news), supervised ML models underperform the raw market price baseline. Glass shows
+            empirical denominators, Polygon funding topology, and wire timestamps instead.
+          </span>
+        </div>
+        <div className="gl-proof-cell">
+          <span className="gl-micro">SOURCED VALIDATION AUC (PMIT V3)</span>
+          <span className="gl-micro text-ink tabular" style={{ fontSize: 14 }}>
+            0.735 MKT vs 0.680 LR / 0.647 GBDT
+          </span>
+          <span className="gl-micro">LOCKED HOLDOUT &ge; 2026-09-01 UNTOUCHED</span>
+        </div>
+        <div className="gl-proof-cell">
+          <span className="gl-micro">POLYGON FUNDING &amp; NEWS PROVENANCE</span>
+          <span className="gl-micro text-ink tabular" style={{ fontSize: 14 }}>
+            1,450 WALLETS · 237.9K TRANSFERS
+          </span>
+          <span className="gl-micro">971 SOURCED CUTOFFS · 504 WAYBACK CDX</span>
+        </div>
+        <div className="gl-proof-cell">
+          <span className="gl-micro">NEGATIVE CONTROLS &amp; V4 PIPELINE</span>
+          <span className="gl-micro text-ink tabular" style={{ fontSize: 14 }}>
+            11,690 CONTROLS · 3,785 PLACEBOS
+          </span>
+          <span className="gl-micro">303.4K PIT SNAPSHOTS · PMIT V4 SCHEMA READY</span>
         </div>
       </section>
 

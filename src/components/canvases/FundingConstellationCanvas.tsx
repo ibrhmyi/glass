@@ -5,6 +5,8 @@ import type { AuditDossier, GraphNode } from "@/lib/types";
 
 interface Props {
   dossier: AuditDossier;
+  highlightedWallet?: string | null;
+  onSelectWallet?: (wallet: string) => void;
 }
 
 interface SimNode extends GraphNode {
@@ -36,15 +38,24 @@ function fmtUsd(v: number): string {
   return `$${Math.round(v)}`;
 }
 
-export function FundingConstellationCanvas({ dossier }: Props) {
+export function FundingConstellationCanvas({
+  dossier,
+  highlightedWallet,
+  onSelectWallet,
+}: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const simRef = useRef<SimNode[]>([]);
   const dragIdxRef = useRef<number>(-1);
   const zoomRef = useRef<number>(1);
+  const highlightRef = useRef<string | null>(highlightedWallet ?? null);
   const [size, setSize] = useState({ w: 500, h: 360 });
   const [selected, setSelected] = useState<GraphNode | null>(null);
   const [copiedMsg, setCopiedMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    highlightRef.current = highlightedWallet ? highlightedWallet.toLowerCase() : null;
+  }, [highlightedWallet]);
 
   useEffect(() => {
     const el = wrapRef.current;
@@ -59,12 +70,13 @@ export function FundingConstellationCanvas({ dossier }: Props) {
     return () => obs.disconnect();
   }, []);
 
-  // Initialize force-directed node positions whenever dossier changes
-  useEffect(() => {
+  const resetLayout = () => {
+    zoomRef.current = 1;
     const cx = size.w / 2;
-    const cy = size.h / 2;
+    const cy = size.h / 2 - 8;
     const nodes = dossier.graph.nodes;
-    const rad = Math.min(size.w, size.h) * 0.32;
+    const radX = Math.min(size.w * 0.34, 210);
+    const radY = Math.min(size.h * 0.32, 130);
     const others = nodes.filter((n) => n.kind !== "focal");
     let oi = 0;
 
@@ -75,17 +87,21 @@ export function FundingConstellationCanvas({ dossier }: Props) {
       const angle = (oi++ / Math.max(1, others.length)) * Math.PI * 2 - Math.PI / 2;
       return {
         ...n,
-        x: cx + Math.cos(angle) * rad,
-        y: cy + Math.sin(angle) * rad,
+        x: cx + Math.cos(angle) * radX,
+        y: cy + Math.sin(angle) * radY,
         vx: 0,
         vy: 0,
         pinned: false,
       };
     });
     setSelected(null);
+  };
+
+  useEffect(() => {
+    resetLayout();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dossier.id, dossier.graph.nodes, size.w, size.h]);
 
-  // 60fps damped Verlet / spring simulation + optical pulse renderer
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -105,30 +121,27 @@ export function FundingConstellationCanvas({ dossier }: Props) {
       const nodes = simRef.current;
       const byId = new Map(nodes.map((n) => [n.id, n]));
       const cx = size.w / 2;
-      const cy = size.h / 2;
+      const cy = size.h / 2 - 8;
 
-      // Damped spring step
+      // Damped spring step with stronger node separation to prevent label overlap
       for (let i = 0; i < nodes.length; i++) {
         const a = nodes[i];
         if (a.pinned || i === dragIdxRef.current) continue;
-        // Mild gravity toward center
-        a.vx += (cx - a.x) * 0.0022;
-        a.vy += (cy - a.y) * 0.0022;
-        // Repulsion between nodes
+        a.vx += (cx - a.x) * 0.002;
+        a.vy += (cy - a.y) * 0.002;
         for (let j = 0; j < nodes.length; j++) {
           if (i === j) continue;
           const b = nodes[j];
           const dx = a.x - b.x;
           const dy = a.y - b.y;
-          const d2 = dx * dx + dy * dy + 25;
+          const d2 = dx * dx + dy * dy + 36;
           const dist = Math.sqrt(d2);
-          const rep = 1400 / d2;
+          const rep = 2200 / d2;
           a.vx += (dx / dist) * rep;
           a.vy += (dy / dist) * rep;
         }
       }
 
-      // Spring attraction along edges
       for (const e of dossier.graph.edges) {
         const s = byId.get(e.src);
         const d = byId.get(e.dst);
@@ -136,7 +149,7 @@ export function FundingConstellationCanvas({ dossier }: Props) {
         const dx = d.x - s.x;
         const dy = d.y - s.y;
         const dist = Math.max(1, Math.hypot(dx, dy));
-        const targetLen = Math.min(size.w, size.h) * 0.3;
+        const targetLen = Math.min(size.w, size.h) * 0.34;
         const f = (dist - targetLen) * 0.009;
         const fx = (dx / dist) * f;
         const fy = (dy / dist) * f;
@@ -150,17 +163,15 @@ export function FundingConstellationCanvas({ dossier }: Props) {
         }
       }
 
-      // Integrate with strong damping & bounds clamping
       for (let i = 0; i < nodes.length; i++) {
         const n = nodes[i];
         if (n.pinned || i === dragIdxRef.current) continue;
-        n.vx *= 0.84;
-        n.vy *= 0.84;
-        n.x = Math.max(36, Math.min(size.w - 36, n.x + n.vx));
-        n.y = Math.max(30, Math.min(size.h - 38, n.y + n.vy));
+        n.vx *= 0.82;
+        n.vy *= 0.82;
+        n.x = Math.max(54, Math.min(size.w - 54, n.x + n.vx));
+        n.y = Math.max(32, Math.min(size.h - 46, n.y + n.vy));
       }
 
-      // Draw
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.fillStyle = C.bg;
       ctx.fillRect(0, 0, size.w, size.h);
@@ -181,7 +192,7 @@ export function FundingConstellationCanvas({ dossier }: Props) {
       ctx.stroke();
 
       // Edges + animated photon pulse for synchronized sibling inflows
-      ctx.font = `400 9.5px ${MONO}`;
+      ctx.font = `400 9px ${MONO}`;
       for (const e of dossier.graph.edges) {
         const s = byId.get(e.src);
         const d = byId.get(e.dst);
@@ -192,14 +203,13 @@ export function FundingConstellationCanvas({ dossier }: Props) {
           e.kind.includes("safe") ||
           e.kind === "direct_eoa_funding";
 
-        ctx.strokeStyle = isSync ? "rgba(240, 198, 116, 0.75)" : C.ruleStrong;
+        ctx.strokeStyle = isSync ? "rgba(240, 198, 116, 0.78)" : C.ruleStrong;
         ctx.lineWidth = isSync ? 1.5 : 1.1;
         ctx.beginPath();
         ctx.moveTo(s.x, s.y);
         ctx.lineTo(d.x, d.y);
         ctx.stroke();
 
-        // Travelling photon along synchronized edges
         if (isSync) {
           const u = tPhase % 1;
           const px = s.x + (d.x - s.x) * u;
@@ -210,7 +220,6 @@ export function FundingConstellationCanvas({ dossier }: Props) {
           ctx.fill();
         }
 
-        // Edge midpoint annotation ($USDC + Δt)
         const mx = (s.x + d.x) / 2;
         const my = (s.y + d.y) / 2;
         const parts = [];
@@ -218,13 +227,27 @@ export function FundingConstellationCanvas({ dossier }: Props) {
         if (e.syncDeltaMinutes !== null) parts.push(`dt=${e.syncDeltaMinutes}m`);
         if (parts.length > 0) {
           const lbl = parts.join(" · ");
-          ctx.fillStyle = isSync ? C.cluster : C.faint;
-          ctx.fillText(lbl, mx - ctx.measureText(lbl).width / 2, my - 4);
+          const tw = ctx.measureText(lbl).width;
+          // Dark pill backing so edge text never collides visually with lines
+          ctx.fillStyle = "rgba(10, 10, 10, 0.85)";
+          ctx.fillRect(mx - tw / 2 - 3, my - 11, tw + 6, 12);
+          ctx.fillStyle = isSync ? C.cluster : C.muted;
+          ctx.fillText(lbl, mx - tw / 2, my - 2);
         }
       }
 
-      // Nodes
+      // Nodes + collision-free radially offset labels
+      const hiW = highlightRef.current;
       for (const n of nodes) {
+        const isHi = hiW !== null && n.id.toLowerCase() === hiW;
+        if (isHi) {
+          ctx.strokeStyle = C.wire;
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(n.x, n.y, 18, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
         if (n.kind === "focal") {
           ctx.fillStyle = C.bg;
           ctx.strokeStyle = C.ink;
@@ -233,14 +256,12 @@ export function FundingConstellationCanvas({ dossier }: Props) {
           ctx.arc(n.x, n.y, 10, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
-
           ctx.lineWidth = 1;
           ctx.strokeStyle = "rgba(236, 235, 230, 0.45)";
           ctx.beginPath();
           ctx.arc(n.x, n.y, 15, 0, Math.PI * 2);
           ctx.stroke();
         } else if (n.kind === "hub") {
-          // Architectural diamond for terminal capped hubs
           ctx.fillStyle = C.surface;
           ctx.strokeStyle = C.muted;
           ctx.lineWidth = 1.4;
@@ -266,21 +287,38 @@ export function FundingConstellationCanvas({ dossier }: Props) {
           ctx.fill();
           ctx.stroke();
         } else {
-          ctx.fillStyle = C.faint;
+          ctx.fillStyle = isHi ? C.wire : C.faint;
           ctx.beginPath();
-          ctx.arc(n.x, n.y, 4.5, 0, Math.PI * 2);
+          ctx.arc(n.x, n.y, isHi ? 6 : 4.5, 0, Math.PI * 2);
           ctx.fill();
         }
 
-        // Node label
-        ctx.font = `400 10px ${MONO}`;
+        // Place label above top nodes and below bottom nodes so center edges stay clean
+        const placeAbove = n.kind !== "focal" && n.y < cy - 12;
+        const labelY = placeAbove ? n.y - 14 : n.y + 22;
+        ctx.font = `400 9.5px ${MONO}`;
+        const shortLabel = n.label.length > 24 ? `${n.label.slice(0, 22)}...` : n.label;
+        const lw = ctx.measureText(shortLabel).width;
+        const lx = Math.max(8, Math.min(size.w - lw - 8, n.x - lw / 2));
+
+        ctx.fillStyle = "rgba(10, 10, 10, 0.8)";
+        ctx.fillRect(lx - 2, labelY - 9, lw + 4, 12);
         ctx.fillStyle =
-          n.kind === "sibling" ? C.cluster : n.kind === "focal" ? C.ink : C.text;
-        const shortLabel = n.label.length > 26 ? `${n.label.slice(0, 24)}...` : n.label;
-        ctx.fillText(shortLabel, n.x - ctx.measureText(shortLabel).width / 2, n.y + 22);
+          isHi ? C.wire : n.kind === "sibling" ? C.cluster : n.kind === "focal" ? C.ink : C.text;
+        ctx.fillText(shortLabel, lx, labelY);
       }
 
       ctx.restore();
+
+      // Subtle architectural legend bar at bottom
+      ctx.font = `400 9.5px ${MONO}`;
+      ctx.fillStyle = C.faint;
+      ctx.fillText(
+        "◎ FOCAL   ◇ CAPPED HUB   ● SIBLING   ○ EOA FUNDER   · PEER",
+        12,
+        size.h - 9
+      );
+
       raf = requestAnimationFrame(render);
     };
 
@@ -291,7 +329,7 @@ export function FundingConstellationCanvas({ dossier }: Props) {
   const toWorld = (clientX: number, clientY: number, rect: DOMRect) => {
     const z = zoomRef.current;
     const cx = size.w / 2;
-    const cy = size.h / 2;
+    const cy = size.h / 2 - 8;
     const sx = clientX - rect.left;
     const sy = clientY - rect.top;
     return {
@@ -318,6 +356,46 @@ export function FundingConstellationCanvas({ dossier }: Props) {
 
   return (
     <div ref={wrapRef} className="gl-panel-body">
+      <div
+        style={{
+          position: "absolute",
+          top: 8,
+          right: 10,
+          zIndex: 10,
+          display: "flex",
+          gap: 4,
+        }}
+      >
+        <button
+          type="button"
+          className="gl-btn-ghost"
+          style={{ padding: "2px 6px", fontSize: 10, background: "rgba(10,10,10,0.8)" }}
+          onClick={() => {
+            zoomRef.current = Math.min(2, zoomRef.current * 1.18);
+          }}
+        >
+          +
+        </button>
+        <button
+          type="button"
+          className="gl-btn-ghost"
+          style={{ padding: "2px 6px", fontSize: 10, background: "rgba(10,10,10,0.8)" }}
+          onClick={() => {
+            zoomRef.current = Math.max(0.6, zoomRef.current * 0.85);
+          }}
+        >
+          -
+        </button>
+        <button
+          type="button"
+          className="gl-btn-ghost"
+          style={{ padding: "2px 6px", fontSize: 10, background: "rgba(10,10,10,0.8)" }}
+          onClick={resetLayout}
+        >
+          RESET
+        </button>
+      </div>
+
       <canvas
         ref={canvasRef}
         style={{ width: "100%", height: "100%", display: "block", cursor: "grab" }}
@@ -361,13 +439,14 @@ export function FundingConstellationCanvas({ dossier }: Props) {
       {selected && (
         <div
           className="gl-tooltip"
-          style={{ left: 12, bottom: 12, pointerEvents: "auto" }}
+          style={{ left: 12, bottom: 26, pointerEvents: "auto" }}
         >
           <div style={{ color: C.muted }}>
             {selected.kind.toUpperCase()} {selected.capped ? "· HUB CAPPED" : ""}
+            {selected.usdc > 0 ? ` · ${fmtUsd(selected.usdc)}` : ""}
           </div>
           <div style={{ color: C.ink, wordBreak: "break-all" }}>{selected.label}</div>
-          <div style={{ marginTop: 4, display: "flex", gap: 10 }}>
+          <div style={{ marginTop: 6, display: "flex", flexWrap: "wrap", gap: 6 }}>
             <button
               type="button"
               className="gl-btn-ghost"
@@ -377,15 +456,31 @@ export function FundingConstellationCanvas({ dossier }: Props) {
               {copiedMsg || "COPY ADDR"}
             </button>
             {selected.id.startsWith("0x") && selected.id.length === 42 && (
-              <a
-                href={`https://polygonscan.com/address/${selected.id}`}
-                target="_blank"
-                rel="noreferrer"
-                className="gl-btn-ghost"
-                style={{ padding: "2px 6px", border: "1px solid #3a3a37" }}
-              >
-                POLYGONSCAN
-              </a>
+              <>
+                <a
+                  href={`https://polygonscan.com/address/${selected.id}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="gl-btn-ghost"
+                  style={{ padding: "2px 6px", border: "1px solid #3a3a37" }}
+                >
+                  POLYGONSCAN
+                </a>
+                {onSelectWallet && (selected.kind === "peer" || selected.kind === "sibling") && (
+                  <button
+                    type="button"
+                    className="gl-btn-ghost"
+                    onClick={() => onSelectWallet(selected.id)}
+                    style={{
+                      padding: "2px 6px",
+                      border: "1px solid #ecebe6",
+                      color: "#ecebe6",
+                    }}
+                  >
+                    AUDIT WALLET
+                  </button>
+                )}
+              </>
             )}
           </div>
         </div>

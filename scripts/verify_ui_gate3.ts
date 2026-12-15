@@ -65,7 +65,9 @@ async function main() {
       // Wait for PMIT cloud & canvases to settle
       await page.waitForTimeout(800);
 
-      // Click US-Iran Cluster replay to showcase coordinated pre-wire cluster + edges.csv graph
+      // Switch to PMIT BENCHMARK CASES and click US-Iran Cluster replay to showcase coordinated pre-wire cluster + edges.csv graph
+      await page.getByRole("tab", { name: /PMIT BENCHMARK CASES/i }).click();
+      await page.waitForTimeout(200);
       await page.getByRole("button", { name: /US-Iran Cluster/i }).click();
       await page.waitForTimeout(600);
 

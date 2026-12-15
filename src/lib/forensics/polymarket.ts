@@ -345,18 +345,69 @@ export async function fetchGammaProfile(wallet: string): Promise<GammaProfileRaw
   });
 }
 
-export async function fetchActiveNonSportsEvents(limit = 30): Promise<GammaEventRaw[]> {
+export async function fetchActiveNonSportsEvents(limit = 45): Promise<GammaEventRaw[]> {
   return withCache(`gamma:active_events:${limit}`, 120_000, async () => {
     const list = await fetchJson<GammaEventRaw[]>(
       `${GAMMA_BASE}/events?active=true&closed=false&limit=${limit}&order=volume24hr&ascending=false`,
-      4000
+      4200
     );
     return (list || []).filter((ev) => {
       const tags = (ev.tags || []).map((t) => t.slug || t.label || "");
-      const q = ev.title || ev.markets?.[0]?.question || "";
-      return classifyMarketHygiene(q, ev.category, tags) === "CLEAN";
+      const q1 = ev.title || "";
+      const q2 = ev.markets?.[0]?.question || "";
+      return (
+        classifyMarketHygiene(q1, ev.category, tags) === "CLEAN" &&
+        classifyMarketHygiene(q2, ev.category, tags) === "CLEAN"
+      );
     });
   });
+}
+
+export interface RawPosition {
+  title?: string;
+  outcome?: string;
+  currentValue?: number | string;
+  current_value?: number | string;
+  cashPnl?: number | string;
+  cash_pnl?: number | string;
+  initialValue?: number | string;
+  conditionId?: string;
+  condition_id?: string;
+}
+
+export async function fetchWalletPositions(wallet: string): Promise<RawPosition[]> {
+  const addr = wallet.toLowerCase();
+  return withCache(`data:positions:${addr}`, 90_000, async () => {
+    try {
+      const url = `${DATA_BASE}/positions?user=${encodeURIComponent(addr)}&sizeThreshold=10&limit=30`;
+      const res = await fetchJson<RawPosition[] | { data?: RawPosition[] }>(url, 2600);
+      return Array.isArray(res) ? res : res.data || [];
+    } catch {
+      return [];
+    }
+  });
+}
+
+/**
+ * Ranks directional positions by empirical anomaly/conviction appeal rather than raw dollars alone,
+ * preventing 92c-99.9c bond-carry yield farmers from crowding out asymmetric directional sweeps.
+ */
+export function scorePositionAnomaly(pos: EconWalletPosition): number {
+  const sizeTerm = Math.log10(Math.max(pos.directionalCostUsdc, 100)) * 18;
+  // Asymmetric odds (3c..68c) carry far higher signal-to-noise than 92c..99.9c bond carry
+  const oddsTerm =
+    pos.vwapPrice >= 0.9
+      ? -38
+      : pos.vwapPrice >= 0.8
+      ? -18
+      : pos.vwapPrice <= 0.4
+      ? 22
+      : pos.vwapPrice <= 0.68
+      ? 12
+      : 0;
+  const rebuyTerm = pos.signalRebuy15x ? 14 : 0;
+  const takerTerm = pos.takerShare >= 0.85 ? 6 : 0;
+  return Math.round((sizeTerm + oddsTerm + rebuyTerm + takerTerm) * 10) / 10;
 }
 
 export interface EconWalletPosition {

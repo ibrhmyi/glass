@@ -1,5 +1,11 @@
-import crypto from "node:crypto";
-import type { AuditDossier, FocalPosition, MarketInfo, RadarEntry } from "../types";
+import type {
+  AuditDossier,
+  FocalPosition,
+  MarketInfo,
+  RadarEntry,
+  TopBuyerSummary,
+  WalletPortfolioContext,
+} from "../types";
 import { withCache } from "./cache";
 import {
   loadDossierById,
@@ -15,9 +21,12 @@ import {
   fetchGammaProfile,
   fetchMarketTrades,
   fetchWalletActivity,
+  fetchWalletPositions,
   parseAuditQuery,
   reconstructEconPositions,
   resolveMarketFromGamma,
+  scorePositionAnomaly,
+  type RawPosition,
   type RawTrade,
 } from "./polymarket";
 import { tracePolygonFundingConstellation } from "./polygon";
@@ -29,19 +38,59 @@ function truncAddr(addr: string): string {
   return a.length >= 12 ? `${a.slice(0, 6)}...${a.slice(-4)}` : a;
 }
 
-function makeAuditId(slug: string, wallet: string): string {
-  const cleanSlug = slug
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 32);
-  const wShort = wallet.toLowerCase().replace(/^0x/, "").slice(0, 6);
-  const hash = crypto
-    .createHash("sha256")
-    .update(`${slug}:${wallet}`)
-    .digest("hex")
-    .slice(0, 4);
-  return `${cleanSlug || "audit"}-${wShort}-${hash}`;
+/**
+ * Encodes a self-describing, serverless-stateless audit ID (`live--<cid>--<wallet>`)
+ * so any permalink `/glass/d/<id>` works permanently on cold Vercel Lambdas with zero DB.
+ */
+function makeStatelessAuditId(conditionId: string, wallet: string): string {
+  const cid = conditionId.toLowerCase().replace(/^0x/, "");
+  const w = wallet.toLowerCase().replace(/^0x/, "");
+  return `live--${cid}--${w}`;
+}
+
+export function decodeStatelessAuditId(
+  id: string
+): { conditionId: string; wallet: string } | null {
+  const m = /^live--([0-9a-f]{64})--([0-9a-f]{40})$/i.exec(id.trim());
+  if (!m) return null;
+  return {
+    conditionId: `0x${m[1].toLowerCase()}`,
+    wallet: `0x${m[2].toLowerCase()}`,
+  };
+}
+
+function summarizeWalletPortfolio(
+  rawPositions: RawPosition[],
+  focalConditionId: string
+): WalletPortfolioContext | null {
+  if (!rawPositions || rawPositions.length === 0) return null;
+  const focalCid = focalConditionId.toLowerCase();
+  let totalValue = 0;
+  let totalPnl = 0;
+  const others: WalletPortfolioContext["topOtherMarkets"] = [];
+
+  for (const p of rawPositions) {
+    const val = Number(p.currentValue ?? p.current_value ?? p.initialValue ?? 0) || 0;
+    const pnl = Number(p.cashPnl ?? p.cash_pnl ?? 0) || 0;
+    totalValue += val;
+    totalPnl += pnl;
+    const cid = (p.conditionId || p.condition_id || "").toLowerCase();
+    if (cid !== focalCid && val >= 50 && p.title) {
+      others.push({
+        title: p.title,
+        outcome: p.outcome || "YES",
+        currentValueUsdc: Math.round(val * 100) / 100,
+        pnlUsdc: Math.round(pnl * 100) / 100,
+      });
+    }
+  }
+  others.sort((a, b) => b.currentValueUsdc - a.currentValueUsdc);
+  return {
+    openPositionsCount: rawPositions.length,
+    totalPortfolioValueUsdc: Math.round(totalValue * 100) / 100,
+    totalUnrealizedPnlUsdc: Math.round(totalPnl * 100) / 100,
+    topOtherMarkets: others.slice(0, 4),
+  };
 }
 
 function summarizeWalletHistory(
@@ -129,8 +178,14 @@ export async function runLiveAudit(rawInput: string): Promise<AuditDossier> {
   const savedHit = loadDossierById(trimmed);
   if (savedHit) return savedHit;
 
-  const parsed = parseAuditQuery(trimmed);
-  const cacheKey = `audit:v1:${parsed.kind}:${parsed.value}:${parsed.focalWallet || "auto"}`;
+  // Support stateless live permalink IDs (`live--<cid>--<wallet>`)
+  const stateless = decodeStatelessAuditId(trimmed);
+  const effectiveQuery = stateless
+    ? `${stateless.conditionId} ${stateless.wallet}`
+    : trimmed;
+
+  const parsed = parseAuditQuery(effectiveQuery);
+  const cacheKey = `audit:v2:${parsed.kind}:${parsed.value}:${parsed.focalWallet || "auto"}`;
 
   const dossier = await withCache<AuditDossier>(
     cacheKey,
@@ -177,9 +232,27 @@ export async function runLiveAudit(rawInput: string): Promise<AuditDossier> {
         throw new Error(`No directional fills reconstructed for "${market.question}"`);
       }
 
+      // Rank directional buyers by empirical anomaly score (penalizing 90c+ bond carry)
+      const rankedPositions = [...positions]
+        .map((p) => ({ pos: p, score: scorePositionAnomaly(p) }))
+        .sort((a, b) => b.score - a.score);
+
+      const topBuyers: TopBuyerSummary[] = rankedPositions.slice(0, 8).map(({ pos, score }) => ({
+        wallet: pos.wallet,
+        walletShort: truncAddr(pos.wallet),
+        outcomeLabel: pos.outcomeLabel,
+        directionalCostUsdc: pos.directionalCostUsdc,
+        vwapPrice: pos.vwapPrice,
+        takerShare: pos.takerShare,
+        nBuyFills: pos.nBuyFills,
+        signalRebuy15x: pos.signalRebuy15x,
+        anomalyRankScore: score,
+        firstBuyUtc: new Date(pos.firstBuyTsMs).toISOString().replace(/\.\d{3}Z$/, "Z"),
+      }));
+
       const focalPos = explicitFocalWallet
-        ? positions.find((p) => p.wallet === explicitFocalWallet) || positions[0]
-        : positions[0];
+        ? positions.find((p) => p.wallet === explicitFocalWallet) || rankedPositions[0].pos
+        : rankedPositions[0].pos;
 
       // Compute 60-minute copy-trading follower shockwave after focal's first buy
       const followWinEnd = focalPos.firstBuyTsMs + 60 * 60_000;
@@ -194,11 +267,12 @@ export async function runLiveAudit(rawInput: string): Promise<AuditDossier> {
         followers.reduce((s, f) => s + f.directionalCostUsdc, 0) * 100
       ) / 100;
 
-      // Stage 3, 4, 5 in parallel: Wallet History + Profile + Hub-Safe Polygon Graph + Public Wire Clock
+      // Stage 3, 4, 5 in parallel: Wallet History + Positions + Profile + Hub-Safe Polygon Graph + Wire Clock
       const coBuyers = extractCoDirectionalBuyers(positions, focalPos);
 
-      const [activity, profile, graph, wireClock] = await Promise.all([
+      const [activity, rawPositions, profile, graph, wireClock] = await Promise.all([
         fetchWalletActivity(focalPos.wallet).catch(() => [] as RawTrade[]),
+        fetchWalletPositions(focalPos.wallet).catch(() => [] as RawPosition[]),
         fetchGammaProfile(focalPos.wallet).catch(() => null),
         tracePolygonFundingConstellation(
           focalPos.wallet,
@@ -208,6 +282,8 @@ export async function runLiveAudit(rawInput: string): Promise<AuditDossier> {
         ),
         checkWireClock(market.question, focalPos.firstBuyTsMs),
       ]);
+
+      const walletPortfolio = summarizeWalletPortfolio(rawPositions, market.conditionId);
 
       const hist = summarizeWalletHistory(
         activity,
@@ -278,7 +354,7 @@ export async function runLiveAudit(rawInput: string): Promise<AuditDossier> {
           ? sameSideCosts[Math.floor(sameSideCosts.length / 2)]
           : 1200;
 
-      const id = makeAuditId(market.slug || market.eventSlug, focal.wallet);
+      const id = makeStatelessAuditId(market.conditionId, focal.wallet);
       const result: AuditDossier = {
         id,
         source: market.resolved ? "resolved_receipt" : "live_audit",
@@ -286,6 +362,8 @@ export async function runLiveAudit(rawInput: string): Promise<AuditDossier> {
         latencyMs: Math.round(performance.now() - t0),
         market,
         focal,
+        topBuyers,
+        walletPortfolio,
         wireClock,
         verdict,
         benchmarks: {
@@ -308,14 +386,14 @@ export async function runLiveAudit(rawInput: string): Promise<AuditDossier> {
   };
 }
 
-export async function scanLiveRadar(maxCandidates = 12): Promise<{
+export async function scanLiveRadar(maxCandidates = 14): Promise<{
   entries: RadarEntry[];
   topDossier: AuditDossier | null;
   liveNetworkReachable: boolean;
   note?: string;
 }> {
   try {
-    const events = await fetchActiveNonSportsEvents(24);
+    const events = await fetchActiveNonSportsEvents(45);
     const candidateCids: Array<{ cid: string; slug: string }> = [];
     for (const ev of events) {
       const topMkt = [...(ev.markets || [])]
@@ -331,14 +409,19 @@ export async function scanLiveRadar(maxCandidates = 12): Promise<{
     }
 
     const audited: AuditDossier[] = [];
-    // Run in small parallel batches of 4 to stay fast and polite
-    for (let i = 0; i < candidateCids.length; i += 4) {
-      const batch = candidateCids.slice(i, i + 4);
+    // Run in parallel batches of 5 to stay fast
+    for (let i = 0; i < candidateCids.length; i += 5) {
+      const batch = candidateCids.slice(i, i + 5);
       const results = await Promise.all(
         batch.map((c) => runLiveAudit(c.cid).catch(() => null))
       );
       for (const r of results) {
-        if (r && r.focal.directionalCostUsdc >= 5000 && r.market.hygieneFlag === "CLEAN") {
+        if (
+          r &&
+          r.focal.directionalCostUsdc >= 2500 &&
+          r.market.hygieneFlag === "CLEAN" &&
+          r.focal.vwapPrice < 0.92
+        ) {
           audited.push(r);
         }
       }
