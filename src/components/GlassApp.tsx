@@ -68,11 +68,13 @@ export function GlassApp({ initialDossier, initialReplays, isPermalinkView }: Pr
   const [highlightedTwinWallet, setHighlightedTwinWallet] = useState<string | null>(null);
   const [botView, setBotView] = useState(false);
   const [focalOnlyTape, setFocalOnlyTape] = useState(false);
+  const [buyerSideFilter, setBuyerSideFilter] = useState<"ALL" | "YES" | "NO">("ALL");
   const [searchResults, setSearchResults] = useState<
     Array<{ id: string; query: string; title: string; subtitle: string; source: string }>
   >([]);
 
   const inputRef = useRef<HTMLInputElement>(null);
+  const userInteractedRef = useRef(false);
 
   // Debounced Gamma + PMIT keyword autocomplete when user types non-URL/non-0x text
   useEffect(() => {
@@ -145,6 +147,21 @@ export function GlassApp({ initialDossier, initialReplays, isPermalinkView }: Pr
           setRadarStatus(isLive ? "LIVE" : "PMIT_FALLBACK");
           if (!isLive) {
             setFeedTab("benchmarks");
+          } else if (!isPermalinkView && !userInteractedRef.current) {
+            // Auto-load #1 live Polymarket anomaly on initial homepage open so visitors immediately see live telemetry!
+            const top = liveList[0];
+            if (top && !top.id.startsWith("pmit-")) {
+              fetch(apiUrl(`/audit?q=${encodeURIComponent(`${top.conditionId} ${top.wallet}`)}`))
+                .then((res) => (res.ok ? res.json() : null))
+                .then((liveDossier: AuditDossier | null) => {
+                  if (active && liveDossier && !userInteractedRef.current) {
+                    setDossier(liveDossier);
+                    setScrub01(0);
+                    setPlaying(true);
+                  }
+                })
+                .catch(() => {});
+            }
           }
         }
       )
@@ -163,6 +180,7 @@ export function GlassApp({ initialDossier, initialReplays, isPermalinkView }: Pr
     async (raw: string, shouldSyncUrl = true) => {
       const trimmed = raw.trim();
       if (!trimmed) return;
+      userInteractedRef.current = true;
       const localReplay = replays.find((r) => r.id === trimmed || r.caseId === trimmed);
       if (localReplay) {
         setDossier(localReplay);
@@ -612,22 +630,40 @@ export function GlassApp({ initialDossier, initialReplays, isPermalinkView }: Pr
       {dossier.topBuyers && dossier.topBuyers.length > 1 && (
         <section className="gl-substrip" aria-label="Switch focal wallet on this market">
           <span className="gl-micro" style={{ marginInlineEnd: 4 }}>
-            TOP DIRECTIONAL BUYERS ON MARKET:
+            TOP DIRECTIONAL BUYERS:
           </span>
-          {dossier.topBuyers.map((b) => (
+          {(["ALL", "YES", "NO"] as const).map((side) => (
             <button
-              key={b.wallet}
+              key={side}
               type="button"
-              className="gl-buyer-pill"
-              data-active={b.wallet.toLowerCase() === dossier.focal.wallet.toLowerCase()}
-              onMouseEnter={() => setHighlightedWallet(b.wallet)}
-              onMouseLeave={() => setHighlightedWallet(null)}
-              onClick={() => runAudit(`${dossier.market.conditionId} ${b.wallet}`)}
+              className="gl-btn-ghost"
+              data-active={buyerSideFilter === side}
+              onClick={() => setBuyerSideFilter(side)}
+              style={{ padding: "2px 6px", fontSize: 10 }}
             >
-              {b.walletShort} · {fmtUsd(b.directionalCostUsdc)} {b.outcomeLabel} @{" "}
-              {(b.vwapPrice * 100).toFixed(0)}c{b.signalRebuy15x ? " [REBUY 1.5X]" : ""}
+              {side}
             </button>
           ))}
+          {dossier.topBuyers
+            .filter(
+              (b) =>
+                buyerSideFilter === "ALL" ||
+                b.outcomeLabel.toUpperCase() === buyerSideFilter
+            )
+            .map((b) => (
+              <button
+                key={b.wallet}
+                type="button"
+                className="gl-buyer-pill"
+                data-active={b.wallet.toLowerCase() === dossier.focal.wallet.toLowerCase()}
+                onMouseEnter={() => setHighlightedWallet(b.wallet)}
+                onMouseLeave={() => setHighlightedWallet(null)}
+                onClick={() => runAudit(`${dossier.market.conditionId} ${b.wallet}`)}
+              >
+                {b.walletShort} · {fmtUsd(b.directionalCostUsdc)} {b.outcomeLabel} @{" "}
+                {(b.vwapPrice * 100).toFixed(0)}c{b.signalRebuy15x ? " [REBUY 1.5X]" : ""}
+              </button>
+            ))}
         </section>
       )}
 
@@ -834,6 +870,7 @@ export function GlassApp({ initialDossier, initialReplays, isPermalinkView }: Pr
             onScrubChange={setScrub01}
             focalOnly={focalOnlyTape}
             onHoverWallet={setHighlightedWallet}
+            onSelectWallet={(w) => runAudit(`${dossier.market.conditionId} ${w}`)}
           />
           {/* Timestamped Wire-Clock Headlines Strip */}
           {dossier.wireClock.headlines.length > 0 && (

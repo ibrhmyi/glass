@@ -12,6 +12,7 @@ interface Props {
   onScrubChange: (v: number) => void;
   focalOnly?: boolean;
   onHoverWallet?: (wallet: string | null) => void;
+  onSelectWallet?: (wallet: string) => void;
 }
 
 const C = {
@@ -49,6 +50,7 @@ export function MicrostructureTapeCanvas({
   onScrubChange,
   focalOnly = false,
   onHoverWallet,
+  onSelectWallet,
 }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -61,6 +63,7 @@ export function MicrostructureTapeCanvas({
     price: number;
   } | null>(null);
   const draggingRef = useRef(false);
+  const downPosRef = useRef<{ x: number; y: number } | null>(null);
   const prevScrubRef = useRef(scrub01);
 
   // Measure container with ResizeObserver
@@ -394,13 +397,25 @@ export function MicrostructureTapeCanvas({
         style={{ width: "100%", height: "100%", display: "block", cursor: "crosshair" }}
         onPointerDown={(e) => {
           draggingRef.current = true;
+          downPosRef.current = { x: e.clientX, y: e.clientY };
           e.currentTarget.setPointerCapture(e.pointerId);
           handlePointer(e, true);
         }}
         onPointerMove={(e) => handlePointer(e, draggingRef.current)}
         onPointerUp={(e) => {
+          const start = downPosRef.current;
+          const moved = start ? Math.hypot(e.clientX - start.x, e.clientY - start.y) : 99;
           draggingRef.current = false;
+          downPosRef.current = null;
           e.currentTarget.releasePointerCapture(e.pointerId);
+          if (
+            moved < 5 &&
+            hover?.fill &&
+            hover.fill.wallet.toLowerCase() !== dossier.focal.wallet.toLowerCase() &&
+            onSelectWallet
+          ) {
+            onSelectWallet(hover.fill.wallet);
+          }
         }}
         onPointerLeave={() => {
           draggingRef.current = false;
