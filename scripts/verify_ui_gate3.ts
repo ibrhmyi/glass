@@ -56,18 +56,17 @@ async function main() {
         }
       });
 
-      // Verify root redirect -> /glass
+      // Verify root redirect -> /glass screener
       await page.goto(`${ORIGIN}/`, { waitUntil: "networkidle" });
       if (!page.url().includes("/glass")) {
         throw new Error(`Expected / to redirect to /glass, got ${page.url()}`);
       }
+      await page.waitForSelector(".gl-dock");
+      await page.waitForSelector(".gl-toolbar");
 
-      // Wait for PMIT cloud & canvases to settle
+      // Navigate to a PMIT permalink to verify all 3 Retina canvases & Export Studio
+      await page.goto(`${ORIGIN}/glass/d/pmit-lookalike-loser-108k`, { waitUntil: "networkidle" });
       await page.waitForTimeout(800);
-
-      // Switch to Deep Audit tab to verify all 3 Retina canvases
-      await page.getByRole("tab", { name: /Deep Audit/i }).click();
-      await page.waitForTimeout(700);
 
       // Verify all 3 visible canvases have Retina DPR scaling & painted pixels
       const canvasMetrics = await page.evaluate(() => {
@@ -121,7 +120,7 @@ async function main() {
       // Test axis toggle on Chart 2 + Bot View toggle
       await page.getByRole("button", { name: /Age × Size/i }).click();
       await page.waitForTimeout(200);
-      await page.getByRole("button", { name: /Hide losers/i }).click();
+      await page.getByRole("button", { name: /Bot View/i }).click();
       await page.waitForTimeout(200);
 
       // Test keyboard shortcut 'E' -> opens native <dialog> Export Studio
@@ -141,10 +140,7 @@ async function main() {
       await page.keyboard.press("Escape");
       await page.waitForTimeout(200);
 
-      // Verify deep permalink /glass/d/pmit-lookalike-loser-108k
-      await page.goto(`${ORIGIN}/glass/d/pmit-lookalike-loser-108k`, { waitUntil: "networkidle" });
-      await page.waitForTimeout(400);
-      const headingText = await page.locator("h2.gl-report-question").textContent();
+      const headingText = await page.locator("h1.gl-report-question").textContent();
       console.log("[Gate 3] Permalink heading:", headingText);
 
       // 2. Mobile 390x844 (iPhone) inspection
@@ -157,7 +153,7 @@ async function main() {
         if (msg.type() === "error") consoleErrors.push(`[mobile] ${msg.text()}`);
       });
       await mobPage.goto(`${ORIGIN}/glass`, { waitUntil: "load" });
-      await mobPage.waitForSelector(".gl-pulse-grid");
+      await mobPage.waitForSelector(".gl-dock");
       await mobPage.waitForTimeout(700);
       await mobPage.screenshot({
         path: path.join(OUT_DIR, "mobile_390x844.png"),

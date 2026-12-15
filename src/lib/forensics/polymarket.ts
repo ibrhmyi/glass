@@ -332,6 +332,31 @@ export async function fetchMarketTrades(conditionId: string): Promise<RawTrade[]
   });
 }
 
+export async function fetchUserMarketTrades(
+  conditionId: string,
+  wallet: string
+): Promise<RawTrade[]> {
+  const cid = conditionId.toLowerCase();
+  const addr = wallet.toLowerCase();
+  return withCache(`data:user_market_trades:${cid}:${addr}`, 60_000, async () => {
+    try {
+      const qs = new URLSearchParams({
+        condition: cid,
+        user: addr,
+        limit: "500",
+        taker_only: "false",
+      });
+      const res = await fetchJson<{ data?: RawTrade[] } | RawTrade[]>(
+        `${DATA_BASE}/v2/trades?${qs.toString()}`,
+        3000
+      );
+      return Array.isArray(res) ? res : res.data || [];
+    } catch {
+      return [];
+    }
+  });
+}
+
 export async function fetchWalletActivity(wallet: string): Promise<RawTrade[]> {
   const addr = wallet.toLowerCase();
   return withCache(`data:activity:${addr}`, 90_000, async () => {
@@ -394,14 +419,21 @@ export interface RawPosition {
 
 export async function fetchWalletPositions(wallet: string): Promise<RawPosition[]> {
   const addr = wallet.toLowerCase();
-  return withCache(`data:positions:${addr}`, 90_000, async () => {
-    try {
-      const url = `${DATA_BASE}/positions?user=${encodeURIComponent(addr)}&sizeThreshold=10&limit=30`;
-      const res = await fetchJson<RawPosition[] | { data?: RawPosition[] }>(url, 2600);
-      return Array.isArray(res) ? res : res.data || [];
-    } catch {
-      return [];
+  return withCache(`data:positions:v2:${addr}`, 90_000, async () => {
+    const urls = [
+      `${DATA_BASE}/v2/positions?user=${encodeURIComponent(addr)}&status=OPEN&limit=50`,
+      `${DATA_BASE}/positions?user=${encodeURIComponent(addr)}&sizeThreshold=10&limit=30`,
+    ];
+    for (const url of urls) {
+      try {
+        const res = await fetchJson<RawPosition[] | { data?: RawPosition[] }>(url, 2600);
+        const rows = Array.isArray(res) ? res : res.data || [];
+        if (rows.length > 0) return rows;
+      } catch {
+        // try fallback
+      }
     }
+    return [];
   });
 }
 

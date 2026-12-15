@@ -1,14 +1,29 @@
 import type { Metadata, Viewport } from "next";
+import { BASE_PATH, PUBLIC_ORIGIN } from "@/lib/config";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "GLASS — Prediction-Market Order-Flow Forensics | PMIT v3.0",
+  metadataBase: new URL(`${PUBLIC_ORIGIN}${BASE_PATH || ""}/`),
+  title: "GLASS — Polymarket Smart-Money Screener",
   description:
-    "Empirically calibrated prediction-market forensic audit engine powered by PMIT v3.0 (v4-ready: 72.7M fills, 1,450 Polygon funded wallets, 11,690 matched controls, 5,901 lookalike losers).",
+    "Live $25k+ Polymarket whale sweeps, Top-50 PnL smart-money consensus, 24h volume spikes, and empirical order-flow audits.",
+  openGraph: {
+    title: "GLASS — Polymarket Smart-Money Screener",
+    description:
+      "Track live $25k+ whale sweeps, Top-50 PnL consensus, and 24h volume spikes across Polymarket.",
+    type: "website",
+    siteName: "GLASS",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "GLASS — Polymarket Smart-Money Screener",
+    description:
+      "Live $25k+ Polymarket whale sweeps, Top-50 PnL consensus, and 24h volume spikes.",
+  },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0a0a0a",
+  themeColor: "#06070a",
   colorScheme: "dark",
 };
 

@@ -6,7 +6,7 @@ const SPORTS_PATTERNS: RegExp[] = [
   /\b(lakers|celtics|warriors|knicks|spurs|cavaliers|nuggets|bucks|sixers|clippers|suns|mavericks|rockets|grizzlies|thunder|timberwolves|heat|magic|pacers|hawks|bulls|nets|raptors|pistons|hornets|wizards|blazers|jazz|pelicans|kings|yankees|dodgers|mets|braves|astros|phillies|padres|cubs|red sox|chiefs|eagles|cowboys|ravens|bills|bengals|49ers|lions|packers|steelers|flames|sabres|red wings|bruins|rangers|oilers|panthers|avalanche|maple leafs|canucks|arsenal|chelsea|liverpool|manchester (city|united)|real madrid|barcelona|fc barcelona|bayern munich|psg|juventus|inter milan|ac milan|atletico madrid|tottenham|newcastle|aston villa|borussia dortmund)\b/i,
   /\b(vs\.?|versus)\s+[A-Z][a-z]+.*(win|spread|o\/u|over\/under|moneyline|goals|points|sets|maps)\b/i,
   /^[^?]{2,65}\s+vs\.?\s+[^?]{2,65}$/i,
-  /\b(win on 20\d\d-\d\d-\d\d|match winner|first half|1st half|2nd half|total goals|total points|total rebounds|total assists|both teams to score|set winner|map \d+ winner|moneyline|spread:|o\/u \d|over\/under)\b/i,
+  /\b(win on 20\d\d-\d\d-\d\d|match winner|first half|1st half|2nd half|total goals|total points|total rebounds|total assists|both teams to score|clean sheet|exact score|correct score|any other score|set winner|map \d+ winner|moneyline|spread:|o\/u \d|over\/under)\b/i,
   /\b(fc|afc|cf|sc)\b.*\b(win|draw|score|spread)\b/i,
 ];
 

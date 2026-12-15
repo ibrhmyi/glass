@@ -22,6 +22,7 @@ import {
   fetchActiveNonSportsEvents,
   fetchGammaProfile,
   fetchMarketTrades,
+  fetchUserMarketTrades,
   fetchWalletActivity,
   fetchWalletPositions,
   parseAuditQuery,
@@ -123,6 +124,7 @@ function summarizeWalletHistory(
 } {
   const focalCid = focalConditionId.toLowerCase();
   const priorMarkets = new Set<string>();
+  const allOtherMarkets = new Set<string>();
   let totalLifetimeUsdc = focalCostUsdc;
   let earliestTs = focalFirstBuyMs;
   const marketBuys = new Map<string, number>();
@@ -131,19 +133,24 @@ function summarizeWalletHistory(
   for (const row of activity) {
     const cid = (row.condition_id || row.conditionId || "").toLowerCase();
     const rawTs = row.timestamp ?? row.created_at ?? row.createdAt;
-    const ts =
-      typeof rawTs === "number"
-        ? rawTs > 1e12
-          ? rawTs
-          : rawTs * 1000
-        : rawTs
-        ? Date.parse(String(rawTs)) || focalFirstBuyMs
-        : focalFirstBuyMs;
+    let ts = focalFirstBuyMs;
+    if (typeof rawTs === "number" && Number.isFinite(rawTs)) {
+      ts = rawTs > 1e12 ? rawTs : rawTs * 1000;
+    } else if (typeof rawTs === "string" && rawTs.trim()) {
+      const asNum = Number(rawTs);
+      if (Number.isFinite(asNum) && asNum > 0) {
+        ts = asNum > 1e12 ? asNum : asNum * 1000;
+      } else {
+        const parsed = Date.parse(rawTs);
+        if (Number.isFinite(parsed)) ts = parsed;
+      }
+    }
     if (ts > 0 && ts < earliestTs) earliestTs = ts;
 
     const usdc = Number(row.usdc_size ?? row.usdcSize ?? row.amount ?? 0) || 0;
     const type = String(row.type || "TRADE").toUpperCase();
     if (cid && cid !== focalCid) {
+      allOtherMarkets.add(cid);
       if (ts < focalFirstBuyMs) priorMarkets.add(cid);
       if (type === "TRADE" && String(row.side || "BUY").toUpperCase() === "BUY") {
         totalLifetimeUsdc += usdc;
@@ -180,7 +187,7 @@ function summarizeWalletHistory(
 
   return {
     accountAgeDays,
-    nPriorMarkets: priorMarkets.size,
+    nPriorMarkets: priorMarkets.size > 0 ? priorMarkets.size : allOtherMarkets.size,
     focalShareOfLifetimeVolume: focalShare,
     priorWinRateExclMarket: priorWinRate,
   };
@@ -241,8 +248,23 @@ export async function runLiveAudit(rawInput: string): Promise<AuditDossier> {
         market = resolved.market;
       }
 
-      // Stage 2: Pull trades & reconstruct economic-view positions + PMIT v3 wash/flow metrics
-      const rawTrades = await fetchMarketTrades(market.conditionId);
+      // Stage 2: Pull trades & merge focal wallet's own fills so active markets never truncate the inspected trader
+      const [marketTrades, focalMarketTrades] = await Promise.all([
+        fetchMarketTrades(market.conditionId),
+        explicitFocalWallet
+          ? fetchUserMarketTrades(market.conditionId, explicitFocalWallet)
+          : Promise.resolve([]),
+      ]);
+      const seenTradeKey = new Set<string>();
+      const rawTrades: RawTrade[] = [];
+      for (const t of [...marketTrades, ...focalMarketTrades]) {
+        const w = (t.proxy_wallet || t.proxyWallet || t.wallet || t.user || "").toLowerCase();
+        const tx = (t.transaction_hash || t.transactionHash || "").toLowerCase();
+        const key = `${tx}|${w}|${t.timestamp}|${t.price}|${t.size}|${t.side}`;
+        if (seenTradeKey.has(key)) continue;
+        seenTradeKey.add(key);
+        rawTrades.push(t);
+      }
       const positions = reconstructEconPositions(rawTrades);
       if (positions.length === 0) {
         throw new Error(`No directional fills reconstructed for "${market.question}"`);
