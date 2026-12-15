@@ -932,7 +932,8 @@
     }
 
     .gl-table-stack tbody th,
-    .gl-table-stack tbody td {
+    .gl-table-stack tbody td,
+    .gl-table-stack tbody td.num {
       border-block-end: none;
       padding: 3px 0;
       text-align: start;

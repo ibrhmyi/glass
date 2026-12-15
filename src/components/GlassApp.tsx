@@ -954,7 +954,7 @@ export function GlassApp({ initialDossier, initialReplays, isPermalinkView }: Pr
                 rel="noreferrer"
                 className="gl-btn"
               >
-                Polymarket &nearr;
+                Polymarket ↗
               </a>
               <button
                 type="button"

@@ -39,7 +39,14 @@ export default function OpenGraphImage() {
                 fontSize: 20,
               }}
             >
-              △
+              <svg width="20" height="20" viewBox="0 0 12 12" fill="none">
+                <path
+                  d="M6 1L11 9.5H1L6 1Z"
+                  stroke="rgba(255,255,255,0.92)"
+                  strokeWidth="1.2"
+                  strokeLinejoin="round"
+                />
+              </svg>
             </div>
             <div style={{ fontSize: 28, fontWeight: 600, letterSpacing: "0.2em" }}>GLASS</div>
           </div>
