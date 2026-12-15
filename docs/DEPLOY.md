@@ -2,7 +2,7 @@
 
 ## 1. Deploy Glass to Vercel
 
-1. Push `/Users/ibrahimyildiz/glass` to a GitHub repository (e.g. `ibrhmyi/glass`).
+1. Push this repo to GitHub (`ibrhmyi/glass`).
 2. Import the repository in Vercel with the default Next.js preset (`next build`).
 3. Leave `NEXT_PUBLIC_BASE_PATH` unset (defaults to `/${BRAND_SLUG}` = `/glass`) and set:
    - `NEXT_PUBLIC_SITE_ORIGIN=https://iyildiz.me`

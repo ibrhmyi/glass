@@ -58,4 +58,4 @@ npm run bot:publish -- --dry-run
 - **Zero personal names:** Displays only public `0x...` wallet addresses, truncated hex, pseudonymous user-set Gamma handles, and cited public news headlines.
 - **Transparent math:** Every false-alarm base rate, tail percentile, and L2 nearest neighbor traces deterministically to `public/data/pmit_kernel.json`.
 
-See [DEPLOY_IYILDIZ_ME.md](./DEPLOY_IYILDIZ_ME.md) for Vercel proxy setup at `iyildiz.me/glass`, standalone domain migration (`glass.markets`), environment variables, and the 30-day X growth operating playbook.
+See [docs/DEPLOY.md](./docs/DEPLOY.md) for Vercel proxy setup at `iyildiz.me/glass`, standalone domain migration (`glass.markets`), environment variables, and the 30-day X growth operating playbook.
