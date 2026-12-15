@@ -1,0 +1,31 @@
+{
+  "dataset_version": "PMIT v3.0.0",
+  "schema_compat": "v2+v3 (v4-ready)",
+  "built_utc": "2026-12-15T03:17:33Z",
+  "v3_manifest_files": 2494,
+  "v3_manifest_bytes": 165221414,
+  "scale": {
+    "market_rows": 1209,
+    "polymarket_rows": 1169,
+    "kalshi_rows": 40,
+    "tier_a_cases": 11,
+    "tier_b_cases": 36,
+    "tier_c_groups": 252,
+    "sourced_t_news_rows": 971,
+    "wayback_cdx_verified": 504,
+    "matched_controls_polymarket": 11690,
+    "within_market_placebos": 3785,
+    "matched_controls_kalshi": 400,
+    "polygon_funded_wallets": 1450,
+    "polygon_usdc_transfers": 237911,
+    "funding_cluster_memberships": 3580,
+    "pit_wallet_snapshots": 303445
+  },
+  "validation_sourced_cutoff": {
+    "n_train": 497,
+    "n_validation": 58,
+    "market_price_auc": 0.7354,
+    "logistic_v3_auc": 0.6795,
+    "hist_gbdt_v3_auc": 0.6472
+  }
+}

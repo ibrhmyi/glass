@@ -1,0 +1,592 @@
+import type {
+  HygieneFlag,
+  MarketInfo,
+  TapeData,
+  TapeFill,
+  TapePricePoint,
+} from "../types";
+import { withCache } from "./cache";
+import { analyzeDateLadder, classifyMarketHygiene, type LadderSibling } from "./hygiene";
+import type { CoDirectionalBuyer } from "./polygon";
+
+const GAMMA_BASE = (
+  process.env.POLYMARKET_GAMMA_URL || "https://gamma-api.polymarket.com"
+).replace(/\/+$/, "");
+const DATA_BASE = (
+  process.env.POLYMARKET_DATA_URL || "https://data-api.polymarket.com"
+).replace(/\/+$/, "");
+
+export interface ParsedAuditQuery {
+  kind: "url_event" | "url_market" | "condition_id" | "wallet" | "slug";
+  value: string;
+  focalWallet?: string;
+}
+
+export function parseAuditQuery(rawInput: string): ParsedAuditQuery {
+  const trimmed = rawInput.trim();
+  // Support combined "market + 0xwallet" separated by whitespace or comma
+  const parts = trimmed.split(/[\s,]+/).filter(Boolean);
+  let mainPart = trimmed;
+  let explicitWallet: string | undefined;
+
+  if (parts.length >= 2) {
+    const walletPart = parts.find((p) => /^0x[0-9a-fA-F]{40}$/.test(p));
+    const otherPart = parts.find((p) => p !== walletPart);
+    if (walletPart && otherPart) {
+      mainPart = otherPart;
+      explicitWallet = walletPart.toLowerCase();
+    }
+  }
+
+  if (/^0x[0-9a-fA-F]{40}$/.test(mainPart)) {
+    return { kind: "wallet", value: mainPart.toLowerCase(), focalWallet: mainPart.toLowerCase() };
+  }
+  if (/^0x[0-9a-fA-F]{64}$/.test(mainPart)) {
+    return { kind: "condition_id", value: mainPart.toLowerCase(), focalWallet: explicitWallet };
+  }
+
+  // Polymarket URL parsing
+  try {
+    const u = new URL(mainPart.startsWith("http") ? mainPart : `https://${mainPart}`);
+    if (u.hostname.includes("polymarket.com")) {
+      const segs = u.pathname.split("/").filter(Boolean);
+      const qWallet = u.searchParams.get("wallet") || u.searchParams.get("user");
+      if (qWallet && /^0x[0-9a-fA-F]{40}$/.test(qWallet) && !explicitWallet) {
+        explicitWallet = qWallet.toLowerCase();
+      }
+      if (segs[0] === "event" && segs[1]) {
+        return { kind: "url_event", value: segs[1], focalWallet: explicitWallet };
+      }
+      if (segs[0] === "market" && segs[1]) {
+        return { kind: "url_market", value: segs[1], focalWallet: explicitWallet };
+      }
+      if (segs[0] === "profile" && segs[1] && /^0x[0-9a-fA-F]{40}$/.test(segs[1])) {
+        return { kind: "wallet", value: segs[1].toLowerCase(), focalWallet: segs[1].toLowerCase() };
+      }
+    }
+  } catch {
+    // Not a URL — treat as slug
+  }
+
+  return { kind: "slug", value: mainPart.toLowerCase(), focalWallet: explicitWallet };
+}
+
+async function fetchJson<T>(url: string, timeoutMs = 3500): Promise<T> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      signal: ctrl.signal,
+      headers: {
+        "User-Agent": "curl/8.5.0",
+        Accept: "application/json",
+      },
+    });
+    if (!res.ok) {
+      throw new Error(`Polymarket API ${res.status} for ${url}`);
+    }
+    return (await res.json()) as T;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export interface GammaMarketRaw {
+  conditionId?: string;
+  question?: string;
+  slug?: string;
+  endDate?: string;
+  closed?: boolean;
+  resolved?: boolean;
+  volume?: string | number;
+  volumeNum?: number;
+  volume24hr?: number;
+  outcomes?: string | string[];
+  outcomePrices?: string | string[];
+  category?: string;
+  events?: Array<{ slug?: string; title?: string; category?: string; tags?: Array<{ slug?: string; label?: string }> }>;
+}
+
+export interface GammaEventRaw {
+  slug?: string;
+  title?: string;
+  category?: string;
+  volume?: number;
+  volume24hr?: number;
+  tags?: Array<{ slug?: string; label?: string }>;
+  markets?: GammaMarketRaw[];
+}
+
+export interface RawTrade {
+  proxyWallet?: string;
+  wallet?: string;
+  user?: string;
+  maker?: string;
+  taker?: string;
+  side?: string;
+  price?: number | string;
+  size?: number | string;
+  usdcSize?: number | string;
+  amount?: number | string;
+  timestamp?: number | string;
+  createdAt?: string;
+  outcome?: string;
+  outcomeIndex?: number | string;
+  conditionId?: string;
+  transactionHash?: string;
+  isTaker?: boolean;
+  type?: string;
+}
+
+export interface GammaProfileRaw {
+  proxyWallet?: string;
+  createdAt?: string;
+  pseudonym?: string;
+  name?: string;
+}
+
+function parseTimestampMs(raw: number | string | undefined): number {
+  if (typeof raw === "number") {
+    return raw > 1e12 ? raw : raw * 1000;
+  }
+  if (typeof raw === "string") {
+    const num = Number(raw);
+    if (Number.isFinite(num) && num > 0) {
+      return num > 1e12 ? num : num * 1000;
+    }
+    const parsed = Date.parse(raw);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return Date.now();
+}
+
+function parseJsonArrayField(raw: string | string[] | undefined): string[] {
+  if (Array.isArray(raw)) return raw.map(String);
+  if (typeof raw === "string") {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed.map(String);
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+function extractMarketOutcome(m: GammaMarketRaw): { resolved: boolean; outcome: string | null } {
+  const closed = Boolean(m.closed || m.resolved);
+  const outcomes = parseJsonArrayField(m.outcomes);
+  const prices = parseJsonArrayField(m.outcomePrices).map(Number);
+  if (closed && outcomes.length > 0 && prices.length === outcomes.length) {
+    const winIdx = prices.findIndex((p) => p >= 0.95);
+    if (winIdx >= 0) return { resolved: true, outcome: outcomes[winIdx] };
+  }
+  return { resolved: closed, outcome: null };
+}
+
+export async function resolveMarketFromGamma(
+  query: ParsedAuditQuery
+): Promise<{ market: MarketInfo; siblings: LadderSibling[] }> {
+  const cacheKey = `gamma:resolve:${query.kind}:${query.value}`;
+  return withCache(cacheKey, 120_000, async () => {
+    let rawMarket: GammaMarketRaw | undefined;
+    let eventSlug = query.value;
+    let eventCategory = "";
+    let eventTags: string[] = [];
+    let siblingMarkets: GammaMarketRaw[] = [];
+
+    if (query.kind === "condition_id") {
+      const list = await fetchJson<GammaMarketRaw[]>(
+        `${GAMMA_BASE}/markets?condition_ids=${encodeURIComponent(query.value)}`
+      );
+      rawMarket = list?.[0];
+      if (rawMarket?.events?.[0]?.slug) {
+        eventSlug = rawMarket.events[0].slug;
+        try {
+          const evs = await fetchJson<GammaEventRaw[]>(
+            `${GAMMA_BASE}/events?slug=${encodeURIComponent(eventSlug)}`
+          );
+          const ev = evs?.[0];
+          if (ev) {
+            siblingMarkets = ev.markets || [];
+            eventCategory = ev.category || "";
+            eventTags = (ev.tags || []).map((t) => t.slug || t.label || "").filter(Boolean);
+          }
+        } catch {
+          // Sibling lookup optional
+        }
+      }
+    } else if (query.kind === "url_event" || query.kind === "slug") {
+      const evs = await fetchJson<GammaEventRaw[]>(
+        `${GAMMA_BASE}/events?slug=${encodeURIComponent(query.value)}`
+      );
+      const ev = evs?.[0];
+      if (ev && ev.markets && ev.markets.length > 0) {
+        eventSlug = ev.slug || query.value;
+        eventCategory = ev.category || "";
+        eventTags = (ev.tags || []).map((t) => t.slug || t.label || "").filter(Boolean);
+        siblingMarkets = ev.markets;
+        // Pick highest-volume active market in event
+        rawMarket = [...ev.markets].sort(
+          (a, b) => Number(b.volumeNum ?? b.volume ?? 0) - Number(a.volumeNum ?? a.volume ?? 0)
+        )[0];
+      } else {
+        const list = await fetchJson<GammaMarketRaw[]>(
+          `${GAMMA_BASE}/markets?slug=${encodeURIComponent(query.value)}`
+        );
+        rawMarket = list?.[0];
+      }
+    } else if (query.kind === "url_market") {
+      const list = await fetchJson<GammaMarketRaw[]>(
+        `${GAMMA_BASE}/markets?slug=${encodeURIComponent(query.value)}`
+      );
+      rawMarket = list?.[0];
+    }
+
+    if (!rawMarket || !rawMarket.conditionId) {
+      throw new Error(`No Polymarket contract found for "${query.value}"`);
+    }
+
+    const cid = rawMarket.conditionId.toLowerCase();
+    const question = rawMarket.question || rawMarket.slug || cid;
+    const category = rawMarket.category || eventCategory || "general";
+    const hygieneFlag: HygieneFlag = classifyMarketHygiene(question, category, eventTags);
+    const { resolved, outcome } = extractMarketOutcome(rawMarket);
+    const siblings: LadderSibling[] = siblingMarkets
+      .filter((s) => Boolean(s.conditionId))
+      .map((s) => ({
+        conditionId: (s.conditionId as string).toLowerCase(),
+        question: s.question || "",
+        endDateMs: s.endDate ? Date.parse(s.endDate) : null,
+      }));
+    const ladder = analyzeDateLadder(cid, siblings);
+
+    return {
+      market: {
+        conditionId: cid,
+        question,
+        eventSlug: rawMarket.events?.[0]?.slug || eventSlug,
+        slug: rawMarket.slug || eventSlug,
+        category,
+        volumeUsdc: Number(rawMarket.volumeNum ?? rawMarket.volume ?? 0) || 0,
+        resolved,
+        outcome,
+        hygieneFlag,
+        ladderRungs: ladder.ladderRungs,
+        isShortestSufficient: ladder.isShortestSufficient,
+        endDateUtc: rawMarket.endDate || null,
+      },
+      siblings,
+    };
+  });
+}
+
+export async function fetchMarketTrades(conditionId: string): Promise<RawTrade[]> {
+  const cid = conditionId.toLowerCase();
+  return withCache(`data:trades:${cid}`, 60_000, async () => {
+    const out: RawTrade[] = [];
+    let cursor: string | null = null;
+    // Cap at 2 pages (2,000 fills) to guarantee < 3.5s latency
+    for (let page = 0; page < 2; page++) {
+      const qs = new URLSearchParams({
+        condition: cid,
+        limit: "1000",
+        taker_only: "false",
+        filter_amount: "0",
+      });
+      if (cursor) qs.set("cursor", cursor);
+      const res = await fetchJson<{
+        data?: RawTrade[];
+        pagination?: { has_more?: boolean; next_cursor?: string };
+      }>(`${DATA_BASE}/v2/trades?${qs.toString()}`, 3200);
+      const rows = Array.isArray(res) ? (res as unknown as RawTrade[]) : res.data || [];
+      out.push(...rows);
+      if (!res.pagination?.has_more || !res.pagination?.next_cursor) break;
+      cursor = res.pagination.next_cursor;
+    }
+    return out;
+  });
+}
+
+export async function fetchWalletActivity(wallet: string): Promise<RawTrade[]> {
+  const addr = wallet.toLowerCase();
+  return withCache(`data:activity:${addr}`, 90_000, async () => {
+    const qs = new URLSearchParams({
+      user: addr,
+      limit: "500",
+      start: "1",
+    });
+    const res = await fetchJson<{ data?: RawTrade[] }>(
+      `${DATA_BASE}/v2/activity?${qs.toString()}`,
+      3200
+    );
+    return Array.isArray(res) ? (res as unknown as RawTrade[]) : res.data || [];
+  });
+}
+
+export async function fetchGammaProfile(wallet: string): Promise<GammaProfileRaw | null> {
+  const addr = wallet.toLowerCase();
+  return withCache(`gamma:profile:${addr}`, 300_000, async () => {
+    try {
+      return await fetchJson<GammaProfileRaw>(
+        `${GAMMA_BASE}/public-profile?address=${encodeURIComponent(addr)}`,
+        2400
+      );
+    } catch {
+      return null;
+    }
+  });
+}
+
+export async function fetchActiveNonSportsEvents(limit = 30): Promise<GammaEventRaw[]> {
+  return withCache(`gamma:active_events:${limit}`, 120_000, async () => {
+    const list = await fetchJson<GammaEventRaw[]>(
+      `${GAMMA_BASE}/events?active=true&closed=false&limit=${limit}&order=volume24hr&ascending=false`,
+      4000
+    );
+    return (list || []).filter((ev) => {
+      const tags = (ev.tags || []).map((t) => t.slug || t.label || "");
+      const q = ev.title || ev.markets?.[0]?.question || "";
+      return classifyMarketHygiene(q, ev.category, tags) === "CLEAN";
+    });
+  });
+}
+
+export interface EconWalletPosition {
+  wallet: string;
+  outcomeLabel: string;
+  outcomeIndex: number;
+  directionalShares: number;
+  directionalCostUsdc: number;
+  fullSetStrippedShares: number;
+  vwapPrice: number;
+  firstPrice: number;
+  maxPricePaid: number;
+  firstBuyTsMs: number;
+  lastBuyTsMs: number;
+  takerShare: number;
+  fillSizeCvRatio: number;
+  signalRebuy15x: boolean;
+  nBuyFills: number;
+  fills: Array<{ ts: number; price: number; usdc: number; side: "BUY" | "SELL" }>;
+}
+
+/**
+ * Economic-view order-flow reconstruction (PMIT econ_view discipline):
+ * Strips full-set split/merge/complementary-side hedging (YES + NO arbitrage)
+ * so market makers buying both sides are never misclassified as directional whales.
+ */
+export function reconstructEconPositions(trades: RawTrade[]): EconWalletPosition[] {
+  interface SideAgg {
+    outcomeLabel: string;
+    buyShares: number;
+    sellShares: number;
+    buyCost: number;
+    takerCount: number;
+    totalCount: number;
+    firstPrice: number;
+    maxPrice: number;
+    firstTs: number;
+    lastTs: number;
+    fillUsdcs: number[];
+    fills: Array<{ ts: number; price: number; usdc: number; side: "BUY" | "SELL" }>;
+  }
+
+  const byWallet = new Map<string, Map<number, SideAgg>>();
+
+  for (const t of trades) {
+    const wallet = (t.proxyWallet || t.wallet || t.user || t.taker || "").toLowerCase();
+    if (!wallet || !wallet.startsWith("0x")) continue;
+    const price = Number(t.price ?? 0);
+    const size = Number(t.size ?? 0);
+    const usdc = Number(t.usdcSize ?? (size > 0 && price > 0 ? size * price : t.amount ?? 0));
+    if (!Number.isFinite(price) || price <= 0 || price >= 1 || !Number.isFinite(usdc) || usdc <= 0) {
+      continue;
+    }
+    const shares = size > 0 ? size : usdc / price;
+    const ts = parseTimestampMs(t.timestamp ?? t.createdAt);
+    const side: "BUY" | "SELL" = String(t.side || "BUY").toUpperCase() === "SELL" ? "SELL" : "BUY";
+    const outcomeIndex =
+      t.outcomeIndex !== undefined && t.outcomeIndex !== null
+        ? Number(t.outcomeIndex)
+        : String(t.outcome || "YES").toUpperCase() === "NO"
+        ? 1
+        : 0;
+    const outcomeLabel = t.outcome || (outcomeIndex === 0 ? "YES" : "NO");
+
+    let wMap = byWallet.get(wallet);
+    if (!wMap) {
+      wMap = new Map();
+      byWallet.set(wallet, wMap);
+    }
+    let agg = wMap.get(outcomeIndex);
+    if (!agg) {
+      agg = {
+        outcomeLabel,
+        buyShares: 0,
+        sellShares: 0,
+        buyCost: 0,
+        takerCount: 0,
+        totalCount: 0,
+        firstPrice: price,
+        maxPrice: price,
+        firstTs: ts,
+        lastTs: ts,
+        fillUsdcs: [],
+        fills: [],
+      };
+      wMap.set(outcomeIndex, agg);
+    }
+
+    agg.totalCount++;
+    if (t.isTaker !== false) agg.takerCount++;
+    if (side === "BUY") {
+      agg.buyShares += shares;
+      agg.buyCost += usdc;
+      agg.fillUsdcs.push(usdc);
+      if (ts < agg.firstTs) {
+        agg.firstTs = ts;
+        agg.firstPrice = price;
+      }
+      if (ts > agg.lastTs) agg.lastTs = ts;
+      if (price > agg.maxPrice) agg.maxPrice = price;
+    } else {
+      agg.sellShares += shares;
+    }
+    agg.fills.push({ ts, price, usdc: Math.round(usdc * 100) / 100, side });
+  }
+
+  const results: EconWalletPosition[] = [];
+
+  for (const [wallet, sideMap] of byWallet.entries()) {
+    const s0 = sideMap.get(0);
+    const s1 = sideMap.get(1);
+    const net0 = s0 ? Math.max(0, s0.buyShares - s0.sellShares) : 0;
+    const net1 = s1 ? Math.max(0, s1.buyShares - s1.sellShares) : 0;
+
+    // Strip full-set complementary arbitrage (min(net0, net1))
+    const fullSetStripped = Math.min(net0, net1);
+    const dir0 = net0 - fullSetStripped;
+    const dir1 = net1 - fullSetStripped;
+
+    const dominantIdx = dir0 >= dir1 ? 0 : 1;
+    const dominantShares = dominantIdx === 0 ? dir0 : dir1;
+    const agg = sideMap.get(dominantIdx);
+    if (!agg || dominantShares <= 0 || agg.buyShares <= 0) continue;
+
+    const rawVwap = agg.buyCost / agg.buyShares;
+    const directionalCost = dominantShares * rawVwap;
+    if (directionalCost < 100) continue;
+
+    const meanFill = agg.fillUsdcs.reduce((a, b) => a + b, 0) / Math.max(1, agg.fillUsdcs.length);
+    const variance =
+      agg.fillUsdcs.reduce((s, x) => s + (x - meanFill) ** 2, 0) /
+      Math.max(1, agg.fillUsdcs.length);
+    const cv = meanFill > 0 ? Math.sqrt(variance) / meanFill : 0;
+
+    // Signal A: averaged UP at >= 1.5x initial entry price without selling > 10%
+    const soldFraction = agg.sellShares / Math.max(1, agg.buyShares);
+    const signalRebuy15x =
+      agg.fillUsdcs.length >= 2 &&
+      agg.firstPrice > 0 &&
+      agg.maxPrice >= agg.firstPrice * 1.5 &&
+      soldFraction <= 0.1;
+
+    results.push({
+      wallet,
+      outcomeLabel: agg.outcomeLabel,
+      outcomeIndex: dominantIdx,
+      directionalShares: Math.round(dominantShares * 100) / 100,
+      directionalCostUsdc: Math.round(directionalCost * 100) / 100,
+      fullSetStrippedShares: Math.round(fullSetStripped * 100) / 100,
+      vwapPrice: Math.round(rawVwap * 10000) / 10000,
+      firstPrice: Math.round(agg.firstPrice * 10000) / 10000,
+      maxPricePaid: Math.round(agg.maxPrice * 10000) / 10000,
+      firstBuyTsMs: agg.firstTs,
+      lastBuyTsMs: agg.lastTs,
+      takerShare: Math.round((agg.takerCount / Math.max(1, agg.totalCount)) * 1000) / 1000,
+      fillSizeCvRatio: Math.round(cv * 1000) / 1000,
+      signalRebuy15x,
+      nBuyFills: agg.fillUsdcs.length,
+      fills: agg.fills.sort((a, b) => a.ts - b.ts),
+    });
+  }
+
+  return results.sort((a, b) => b.directionalCostUsdc - a.directionalCostUsdc);
+}
+
+export function buildTapeFromPositions(
+  positions: EconWalletPosition[],
+  focal: EconWalletPosition,
+  siblingWallets: Set<string>,
+  wireTs: number | null
+): TapeData {
+  const fills: TapeFill[] = [];
+  for (const pos of positions.slice(0, 60)) {
+    const role: TapeFill["role"] =
+      pos.wallet === focal.wallet
+        ? "focal"
+        : siblingWallets.has(pos.wallet)
+        ? "sibling"
+        : "other";
+    // For focal & siblings include every buy fill; for other wallets include top fills to keep canvas crisp
+    const selected = role === "other" ? pos.fills.slice(0, 3) : pos.fills.slice(0, 25);
+    for (const fl of selected) {
+      fills.push({
+        ts: fl.ts,
+        price: fl.price,
+        usdc: fl.usdc,
+        wallet: pos.wallet,
+        role,
+        side: fl.side,
+      });
+    }
+  }
+  fills.sort((a, b) => a.ts - b.ts);
+
+  const minTs = fills.length > 0 ? fills[0].ts : Date.now() - 24 * 3600_000;
+  const maxTs = fills.length > 0 ? fills[fills.length - 1].ts : Date.now();
+  const span = Math.max(3600_000, maxTs - minTs);
+  const startTs = minTs - Math.round(span * 0.08);
+  const endTs = Math.max(maxTs + Math.round(span * 0.08), wireTs ? wireTs + 1800_000 : 0);
+
+  const nBuckets = 56;
+  const step = (endTs - startTs) / nBuckets;
+  const priceSeries: TapePricePoint[] = [];
+  let lastP = focal.firstPrice || 0.5;
+
+  for (let i = 0; i < nBuckets; i++) {
+    const bStart = Math.round(startTs + i * step);
+    const bEnd = Math.round(startTs + (i + 1) * step);
+    const inBucket = fills.filter((f) => f.ts >= bStart && f.ts < bEnd);
+    const vol = inBucket.reduce((s, f) => s + f.usdc, 0);
+    if (inBucket.length > 0) {
+      const vwap =
+        inBucket.reduce((s, f) => s + f.price * f.usdc, 0) / Math.max(1, vol);
+      lastP = vwap;
+    }
+    priceSeries.push({
+      ts: bStart,
+      price: Math.round(lastP * 10000) / 10000,
+      volume: Math.round(vol * 100) / 100,
+    });
+  }
+
+  return { startTs, endTs, wireTs, priceSeries, fills };
+}
+
+export function extractCoDirectionalBuyers(
+  positions: EconWalletPosition[],
+  focal: EconWalletPosition
+): CoDirectionalBuyer[] {
+  return positions
+    .filter(
+      (p) => p.wallet !== focal.wallet && p.outcomeIndex === focal.outcomeIndex
+    )
+    .slice(0, 10)
+    .map((p) => ({
+      wallet: p.wallet,
+      directionalCostUsdc: p.directionalCostUsdc,
+      firstBuyTsMs: p.firstBuyTsMs,
+    }));
+}

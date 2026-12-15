@@ -1,0 +1,85 @@
+name: Glass Daily Forensic Scanner & X Auto-Poster
+
+on:
+  schedule:
+    # Morning flagship anomaly scan + native 1080p60 MP4 post (13:30 UTC / 09:30 ET)
+    - cron: "30 13 * * *"
+    # Evening post-mortem resolution receipts check (22:30 UTC / 18:30 ET)
+    - cron: "30 22 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Publish mode (dry-run or post)"
+        required: true
+        default: "dry-run"
+        type: choice
+        options:
+          - dry-run
+          - post
+
+permissions:
+  contents: write
+
+jobs:
+  daily-glass:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Install dependencies & Playwright Chromium
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Build Glass web application
+        run: npm run build
+
+      - name: Run 24h non-sports scanner & resolution receipts check
+        env:
+          ETHERSCAN_API_KEY: ${{ secrets.ETHERSCAN_API_KEY }}
+          POLYGON_RPC_URL: ${{ secrets.POLYGON_RPC_URL }}
+        run: |
+          npm run bot:scan
+          npm run bot:receipts
+
+      - name: Render 1080p 60fps MP4 & publish (or dry-run)
+        env:
+          X_API_KEY: ${{ secrets.X_API_KEY }}
+          X_API_SECRET: ${{ secrets.X_API_SECRET }}
+          X_ACCESS_TOKEN: ${{ secrets.X_ACCESS_TOKEN }}
+          X_ACCESS_SECRET: ${{ secrets.X_ACCESS_SECRET }}
+          NEXT_PUBLIC_SITE_ORIGIN: https://iyildiz.me
+        run: |
+          MODE="${{ github.event.inputs.mode || (secrets.X_API_KEY != '' && 'post' || 'dry-run') }}"
+          npm run bot:render
+          if [ "$MODE" = "post" ]; then
+            npm run bot:publish -- --post --reply-delay-sec 30
+          else
+            npm run bot:publish -- --dry-run
+          fi
+
+      - name: Upload daily rendered artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: glass-daily-package-${{ github.run_id }}
+          path: bot/out/
+          retention-days: 14
+
+      - name: Persist tracked positions & posted ledger
+        run: |
+          git config user.name "glass-bot[bot]"
+          git config user.email "glass-bot@users.noreply.github.com"
+          git add bot/state/
+          git diff --cached --quiet || git commit -m "chore(bot): update tracked positions and posted ledger"
+          git push
