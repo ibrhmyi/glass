@@ -65,8 +65,8 @@ async function main() {
       // Wait for PMIT cloud & canvases to settle
       await page.waitForTimeout(800);
 
-      // Switch to PMIT BENCHMARK CASES and click US-Iran Cluster replay to showcase coordinated pre-wire cluster + edges.csv graph
-      await page.getByRole("tab", { name: /PMIT BENCHMARK CASES/i }).click();
+      // Verify Landmark Case Studies tab & US-Iran Strike Cluster (default initial hero)
+      await page.getByRole("tab", { name: /Landmark Case Studies/i }).click();
       await page.waitForTimeout(200);
       await page.getByRole("button", { name: /US-Iran Cluster/i }).click();
       await page.waitForTimeout(600);
@@ -120,10 +120,10 @@ async function main() {
         fullPage: true,
       });
 
-      // Test axis toggle on Canvas B + tab switch to Resolved Receipts
-      await page.getByRole("button", { name: "AGE × SIZE" }).click();
+      // Test axis toggle on Chart 2 + Bot View toggle
+      await page.getByRole("button", { name: /Age × Size/i }).click();
       await page.waitForTimeout(200);
-      await page.getByRole("tab", { name: /RESOLVED RECEIPTS/i }).click();
+      await page.getByRole("button", { name: /Hide losers/i }).click();
       await page.waitForTimeout(200);
 
       // Test keyboard shortcut 'E' -> opens native <dialog> Export Studio
@@ -146,7 +146,7 @@ async function main() {
       // Verify deep permalink /glass/d/pmit-lookalike-loser-108k
       await page.goto(`${ORIGIN}/glass/d/pmit-lookalike-loser-108k`, { waitUntil: "networkidle" });
       await page.waitForTimeout(400);
-      const headingText = await page.locator("h1.gl-dossier-title").textContent();
+      const headingText = await page.locator("h2.gl-report-question").textContent();
       console.log("[Gate 3] Permalink heading:", headingText);
 
       // 2. Mobile 390x844 (iPhone) inspection
@@ -158,7 +158,8 @@ async function main() {
       mobPage.on("console", (msg) => {
         if (msg.type() === "error") consoleErrors.push(`[mobile] ${msg.text()}`);
       });
-      await mobPage.goto(`${ORIGIN}/glass`, { waitUntil: "networkidle" });
+      await mobPage.goto(`${ORIGIN}/glass`, { waitUntil: "load" });
+      await mobPage.waitForSelector("h2.gl-report-question");
       await mobPage.waitForTimeout(700);
       await mobPage.screenshot({
         path: path.join(OUT_DIR, "mobile_390x844.png"),

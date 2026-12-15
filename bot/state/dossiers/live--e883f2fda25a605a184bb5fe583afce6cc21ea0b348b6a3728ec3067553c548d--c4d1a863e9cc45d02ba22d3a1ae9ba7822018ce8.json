@@ -1,0 +1,1123 @@
+{
+  "id": "live--e883f2fda25a605a184bb5fe583afce6cc21ea0b348b6a3728ec3067553c548d--c4d1a863e9cc45d02ba22d3a1ae9ba7822018ce8",
+  "source": "live_audit",
+  "auditedAtUtc": "2026-12-15T19:11:53Z",
+  "latencyMs": 10542,
+  "market": {
+    "conditionId": "0xe883f2fda25a605a184bb5fe583afce6cc21ea0b348b6a3728ec3067553c548d",
+    "question": "Will J.B. Pritzker win the 2028 Democratic presidential nomination?",
+    "eventSlug": "democratic-presidential-nominee-2028",
+    "slug": "will-jb-pritzker-win-the-2028-democratic-presidential-nomination-288",
+    "category": "general",
+    "volumeUsdc": 16451498.447359,
+    "resolved": false,
+    "outcome": null,
+    "hygieneFlag": "CLEAN",
+    "ladderRungs": 128,
+    "isShortestSufficient": false,
+    "endDateUtc": "2028-11-08T04:59:00Z",
+    "siblings": [
+      {
+        "conditionId": "0xe06a7e94cf2fa8dc2085b7610fe16e9be1cde6654f34d365c13da1149b276c61",
+        "question": "Will Oprah Winfrey win the 2028 Democratic presidential nomination?",
+        "yesPrice": 0.001,
+        "volumeUsdc": 54806231.72
+      },
+      {
+        "conditionId": "0x30cfb887558b20373a984da60c372fe5a90c0296aa6d8bb413a8aa7543846da2",
+        "question": "Will Bernie Sanders win the 2028 Democratic presidential nomination?",
+        "yesPrice": 0.011,
+        "volumeUsdc": 53269686.06
+      },
+      {
+        "conditionId": "0xf2e51acfbb6d0414dc2ace81b7dc2af7c165e443dcb91f6caa7aab6d6ab4f06d",
+        "question": "Will Chelsea Clinton win the 2028 Democratic presidential nomination?",
+        "yesPrice": 0.012,
+        "volumeUsdc": 51281606.94
+      },
+      {
+        "conditionId": "0x450810ae738a0ff820d3248f2b24937f63fb8c8cf422ed2a915125adb4d9d3c8",
+        "question": "Will Andrew Yang win the 2028 Democratic presidential nomination?",
+        "yesPrice": 0.001,
+        "volumeUsdc": 49511263.33
+      },
+      {
+        "conditionId": "0x3265b10daeb30dbcc3214bd02e488551d0a5d3028392f4152e4750b943fbfc91",
+        "question": "Will Tim Walz win the 2028 Democratic presidential nomination?",
+        "yesPrice": 0.001,
+        "volumeUsdc": 45268308.99
+      },
+      {
+        "conditionId": "0x1945a8b23e313ed7423b6b6fd556f9ab5578900376b565a61dc480a5f4f35d21",
+        "question": "Will Hunter Biden win the 2028 Democratic presidential nomination?",
+        "yesPrice": 0.002,
+        "volumeUsdc": 45225899.74
+      },
+      {
+        "conditionId": "0x663b88d3a8f2341bb8d878709dc78632bcaf7512e577bd15521e5d8ed933efbc",
+        "question": "Will Hillary Clinton win the 2028 Democratic presidential nomination?",
+        "yesPrice": 0.002,
+        "volumeUsdc": 44572640.61
+      },
+      {
+        "conditionId": "0x8b203037c7c0e21b500314f8398d2a8ea294b7ce1f4f9185f426425a3505bc45",
+        "question": "Will LeBron James win the 2028 Democratic presidential nomination?",
+        "yesPrice": 0.001,
+        "volumeUsdc": 44364141.6
+      }
+    ],
+    "flowMetrics": {
+      "yesBuyUsdc": 9030.4,
+      "noBuyUsdc": 3920.07,
+      "netFlowImbalance": 0.395,
+      "uniqueBuyers": 22,
+      "fullSetStrippedUsdc": 0,
+      "washFlaggedFills": 39,
+      "washSharePct": 2
+    }
+  },
+  "focal": {
+    "wallet": "0xc4d1a863e9cc45d02ba22d3a1ae9ba7822018ce8",
+    "walletShort": "0xc4d1...8ce8",
+    "pseudonym": "Unaware-Birdhouse",
+    "outcomeLabel": "Yes",
+    "directionalCostUsdc": 3513.3,
+    "directionalShares": 135675.24,
+    "vwapPrice": 0.0259,
+    "firstPrice": 0.0259,
+    "maxPricePaid": 0.0259,
+    "accountAgeDays": 537.92,
+    "nPriorMarkets": 3,
+    "focalShareOfLifetimeVolume": 0.962,
+    "priorWinRateExclMarket": null,
+    "takerShare": 1,
+    "fillSizeCvRatio": 0.992,
+    "signalRebuy15x": false,
+    "nFollowerWallets60m": 1,
+    "followerBuyUsdc60m": 206.99,
+    "firstBuyUtc": "2026-12-08T15:08:46Z",
+    "wonPost": null,
+    "pnlUsdcPost": null
+  },
+  "topBuyers": [
+    {
+      "wallet": "0xc4d1a863e9cc45d02ba22d3a1ae9ba7822018ce8",
+      "walletShort": "0xc4d1...8ce8",
+      "outcomeLabel": "Yes",
+      "directionalCostUsdc": 3513.3,
+      "vwapPrice": 0.0259,
+      "takerShare": 1,
+      "nBuyFills": 2,
+      "signalRebuy15x": false,
+      "anomalyRankScore": 91.8,
+      "firstBuyUtc": "2026-12-08T15:08:46Z"
+    },
+    {
+      "wallet": "0x66f94e9c2b5d0d0079d96693ef15fb7a281eadb9",
+      "walletShort": "0x66f9...adb9",
+      "outcomeLabel": "Yes",
+      "directionalCostUsdc": 503.86,
+      "vwapPrice": 0.016,
+      "takerShare": 1,
+      "nBuyFills": 40,
+      "signalRebuy15x": true,
+      "anomalyRankScore": 90.6,
+      "firstBuyUtc": "2026-11-08T19:15:51Z"
+    },
+    {
+      "wallet": "0x7e35a2a8cfd1eb1e69dacd043206db5a787f1a6c",
+      "walletShort": "0x7e35...1a6c",
+      "outcomeLabel": "Yes",
+      "directionalCostUsdc": 444.13,
+      "vwapPrice": 0.0276,
+      "takerShare": 1,
+      "nBuyFills": 16,
+      "signalRebuy15x": true,
+      "anomalyRankScore": 89.7,
+      "firstBuyUtc": "2026-12-07T20:33:14Z"
+    },
+    {
+      "wallet": "0x011f2d377e56119fb09196dffb0948ae55711122",
+      "walletShort": "0x011f...1122",
+      "outcomeLabel": "Yes",
+      "directionalCostUsdc": 378.79,
+      "vwapPrice": 0.0162,
+      "takerShare": 1,
+      "nBuyFills": 15,
+      "signalRebuy15x": true,
+      "anomalyRankScore": 88.4,
+      "firstBuyUtc": "2026-11-21T02:09:55Z"
+    },
+    {
+      "wallet": "0xd06113c05feb46f15749d02b7bb920122213d5e4",
+      "walletShort": "0xd061...d5e4",
+      "outcomeLabel": "Yes",
+      "directionalCostUsdc": 250.98,
+      "vwapPrice": 0.0228,
+      "takerShare": 1,
+      "nBuyFills": 7,
+      "signalRebuy15x": true,
+      "anomalyRankScore": 85.2,
+      "firstBuyUtc": "2026-12-05T13:30:25Z"
+    },
+    {
+      "wallet": "0x5e73afb20c2b27caccdaad9e49b97fd336576697",
+      "walletShort": "0x5e73...6697",
+      "outcomeLabel": "Yes",
+      "directionalCostUsdc": 562.53,
+      "vwapPrice": 0.016,
+      "takerShare": 1,
+      "nBuyFills": 1,
+      "signalRebuy15x": false,
+      "anomalyRankScore": 77.5,
+      "firstBuyUtc": "2026-11-17T07:59:46Z"
+    },
+    {
+      "wallet": "0x9ee58f537edd39c1ef4bbe0de6055d5a2d5b83d6",
+      "walletShort": "0x9ee5...83d6",
+      "outcomeLabel": "Yes",
+      "directionalCostUsdc": 500,
+      "vwapPrice": 0.0376,
+      "takerShare": 1,
+      "nBuyFills": 1,
+      "signalRebuy15x": false,
+      "anomalyRankScore": 76.6,
+      "firstBuyUtc": "2026-12-15T18:37:50Z"
+    },
+    {
+      "wallet": "0xb89f5425341719d298dc2f5b9a92374f5fde1c44",
+      "walletShort": "0xb89f...1c44",
+      "outcomeLabel": "Yes",
+      "directionalCostUsdc": 477.67,
+      "vwapPrice": 0.0178,
+      "takerShare": 1,
+      "nBuyFills": 5,
+      "signalRebuy15x": false,
+      "anomalyRankScore": 76.2,
+      "firstBuyUtc": "2026-11-17T16:11:56Z"
+    }
+  ],
+  "walletPortfolio": {
+    "openPositionsCount": 1,
+    "totalPortfolioValueUsdc": 3513.3,
+    "totalUnrealizedPnlUsdc": 0,
+    "lifetimeVolumeUsdc": 882338.99,
+    "priorRedeemedUsdc": 1.54,
+    "topOtherMarkets": []
+  },
+  "wireClock": {
+    "wireTs": null,
+    "wireUtc": null,
+    "leadLagMinutes": null,
+    "status": "NO_WIRE_MATCH",
+    "headlines": []
+  },
+  "verdict": {
+    "regime": "SOLO WHALE — HIGH NOISE BASE RATE",
+    "postMortemReceipt": false,
+    "isClearedCase": false,
+    "summary": "0xc4d1...8ce8 ($3,513 Yes at 2.6c, 3 prior markets) sits inside PMIT's 5,901-wallet lookalike-loser distribution with 0 sibling funding links and 3/5 nearest twins settling at $0. In PMIT's matched stratum (mega|deep_otm), 498 of 525 unflagged wallets settled at $0 (94.9% empirical loss rate vs. 97.4% market-implied loss rate).",
+    "stratumKey": "mega|deep_otm",
+    "matchedUnflaggedTotal": 525,
+    "lookalikeLoserCount": 498,
+    "allegedMatches": 18,
+    "placeboLuckMatches": 0,
+    "empiricalNoiseFdrPct": 94.9,
+    "impliedLossRatePct": 97.4,
+    "tailPercentile": 73.7,
+    "nearestTwins": [
+      {
+        "id": "EP-0954",
+        "caseId": "us-iran-strike-2026-02-28",
+        "caseTitle": "US strikes Iran by Feb 28 2026",
+        "role": "control_same_side",
+        "grade": "E4",
+        "wallet": "0xbefd...4f2a",
+        "buyUsdc": 353.32,
+        "vwap": 0.29,
+        "accountAgeDays": 209.31,
+        "won": true,
+        "pnlUsdc": 865.01,
+        "distance": 1.595
+      },
+      {
+        "id": "EP-0664",
+        "caseId": "bubblemaps-military-cluster",
+        "caseTitle": "Nine linked accounts on US military markets (strike / Khamenei / ceasefire)",
+        "role": "control_same_side",
+        "grade": "E4",
+        "wallet": "0x566a...0d19",
+        "buyUsdc": 500,
+        "vwap": 0.063,
+        "accountAgeDays": 33.81,
+        "won": false,
+        "pnlUsdc": -500,
+        "distance": 1.651
+      },
+      {
+        "id": "EP-1194",
+        "caseId": "nobel-peace-2025",
+        "caseTitle": "Nobel Peace Prize 2025 (Machado)",
+        "role": "control_other_side",
+        "grade": "E3",
+        "wallet": "0xa45f...95f2",
+        "buyUsdc": 2475.26,
+        "vwap": 0.3719,
+        "accountAgeDays": 148.44,
+        "won": false,
+        "pnlUsdc": -2475.26,
+        "distance": 1.673
+      },
+      {
+        "id": "EP-0905",
+        "caseId": "us-iran-strike-2026-02-28",
+        "caseTitle": "US strikes Iran by Feb 28 2026",
+        "role": "control_same_side",
+        "grade": "E4",
+        "wallet": "0xd8fb...62d8",
+        "buyUsdc": 283.81,
+        "vwap": 0.23,
+        "accountAgeDays": 47.6,
+        "won": true,
+        "pnlUsdc": 950.15,
+        "distance": 1.782
+      },
+      {
+        "id": "HN0010756",
+        "caseId": "vance-vp-2024",
+        "caseTitle": "Trump VP pick, July 2024 (tip allegation)",
+        "role": "lookalike_loser",
+        "grade": "E3",
+        "wallet": "0x3904...60ca",
+        "buyUsdc": 3634.73,
+        "vwap": 0.0235,
+        "accountAgeDays": 13.24,
+        "won": false,
+        "pnlUsdc": -3634.73,
+        "distance": 1.783
+      }
+    ]
+  },
+  "benchmarks": {
+    "marketMedianCostUsdc": 343.36,
+    "pmitAllegedCaseWeightedMedianUsdc": 12589.1017,
+    "pmitAllegedCaseWeightedMedianAgeDays": 0.8398,
+    "pmitLookalikeLoserMedianUsdc": 2087.48
+  },
+  "tape": {
+    "startTs": 1793909789480,
+    "endTs": 1797615431520,
+    "wireTs": null,
+    "priceSeries": [
+      {
+        "ts": 1793909789480,
+        "price": 0.0259,
+        "volume": 0
+      },
+      {
+        "ts": 1793975961659,
+        "price": 0.0259,
+        "volume": 0
+      },
+      {
+        "ts": 1794042133839,
+        "price": 0.0259,
+        "volume": 0
+      },
+      {
+        "ts": 1794108306018,
+        "price": 0.015,
+        "volume": 38.12
+      },
+      {
+        "ts": 1794174478197,
+        "price": 0.015,
+        "volume": 0
+      },
+      {
+        "ts": 1794240650376,
+        "price": 0.015,
+        "volume": 0
+      },
+      {
+        "ts": 1794306822556,
+        "price": 0.015,
+        "volume": 0
+      },
+      {
+        "ts": 1794372994735,
+        "price": 0.015,
+        "volume": 0
+      },
+      {
+        "ts": 1794439166914,
+        "price": 0.0158,
+        "volume": 101.16
+      },
+      {
+        "ts": 1794505339094,
+        "price": 0.0158,
+        "volume": 0
+      },
+      {
+        "ts": 1794571511273,
+        "price": 0.0146,
+        "volume": 320
+      },
+      {
+        "ts": 1794637683452,
+        "price": 0.0146,
+        "volume": 0
+      },
+      {
+        "ts": 1794703855631,
+        "price": 0.0146,
+        "volume": 0
+      },
+      {
+        "ts": 1794770027811,
+        "price": 0.0146,
+        "volume": 0
+      },
+      {
+        "ts": 1794836199990,
+        "price": 0.0146,
+        "volume": 0
+      },
+      {
+        "ts": 1794902372169,
+        "price": 0.0164,
+        "volume": 1104.73
+      },
+      {
+        "ts": 1794968544349,
+        "price": 0.0164,
+        "volume": 0
+      },
+      {
+        "ts": 1795034716528,
+        "price": 0.0162,
+        "volume": 837.89
+      },
+      {
+        "ts": 1795100888707,
+        "price": 0.0162,
+        "volume": 0
+      },
+      {
+        "ts": 1795167060886,
+        "price": 0.012,
+        "volume": 120.69
+      },
+      {
+        "ts": 1795233233066,
+        "price": 0.011,
+        "volume": 2.47
+      },
+      {
+        "ts": 1795299405245,
+        "price": 0.011,
+        "volume": 0
+      },
+      {
+        "ts": 1795365577424,
+        "price": 0.011,
+        "volume": 0
+      },
+      {
+        "ts": 1795431749604,
+        "price": 0.011,
+        "volume": 0
+      },
+      {
+        "ts": 1795497921783,
+        "price": 0.011,
+        "volume": 0
+      },
+      {
+        "ts": 1795564093962,
+        "price": 0.011,
+        "volume": 0
+      },
+      {
+        "ts": 1795630266141,
+        "price": 0.011,
+        "volume": 0
+      },
+      {
+        "ts": 1795696438321,
+        "price": 0.011,
+        "volume": 0
+      },
+      {
+        "ts": 1795762610500,
+        "price": 0.011,
+        "volume": 0
+      },
+      {
+        "ts": 1795828782679,
+        "price": 0.011,
+        "volume": 0
+      },
+      {
+        "ts": 1795894954859,
+        "price": 0.011,
+        "volume": 0
+      },
+      {
+        "ts": 1795961127038,
+        "price": 0.012,
+        "volume": 83.61
+      },
+      {
+        "ts": 1796027299217,
+        "price": 0.012,
+        "volume": 0
+      },
+      {
+        "ts": 1796093471396,
+        "price": 0.012,
+        "volume": 0
+      },
+      {
+        "ts": 1796159643576,
+        "price": 0.012,
+        "volume": 0
+      },
+      {
+        "ts": 1796225815755,
+        "price": 0.012,
+        "volume": 0
+      },
+      {
+        "ts": 1796291987934,
+        "price": 0.012,
+        "volume": 0
+      },
+      {
+        "ts": 1796358160114,
+        "price": 0.012,
+        "volume": 0
+      },
+      {
+        "ts": 1796424332293,
+        "price": 0.017,
+        "volume": 34
+      },
+      {
+        "ts": 1796490504472,
+        "price": 0.017,
+        "volume": 0
+      },
+      {
+        "ts": 1796556676651,
+        "price": 0.017,
+        "volume": 0
+      },
+      {
+        "ts": 1796622848831,
+        "price": 0.017,
+        "volume": 3.35
+      },
+      {
+        "ts": 1796689021010,
+        "price": 0.0257,
+        "volume": 4205.62
+      },
+      {
+        "ts": 1796755193189,
+        "price": 0.0286,
+        "volume": 640.74
+      },
+      {
+        "ts": 1796821365369,
+        "price": 0.0287,
+        "volume": 556.32
+      },
+      {
+        "ts": 1796887537548,
+        "price": 0.0287,
+        "volume": 0
+      },
+      {
+        "ts": 1796953709727,
+        "price": 0.031,
+        "volume": 30
+      },
+      {
+        "ts": 1797019881906,
+        "price": 0.032,
+        "volume": 6.99
+      },
+      {
+        "ts": 1797086054086,
+        "price": 0.0334,
+        "volume": 308.86
+      },
+      {
+        "ts": 1797152226265,
+        "price": 0.033,
+        "volume": 967
+      },
+      {
+        "ts": 1797218398444,
+        "price": 0.035,
+        "volume": 965
+      },
+      {
+        "ts": 1797284570624,
+        "price": 0.035,
+        "volume": 0
+      },
+      {
+        "ts": 1797350742803,
+        "price": 0.0365,
+        "volume": 1464
+      },
+      {
+        "ts": 1797416914982,
+        "price": 0.0365,
+        "volume": 0
+      },
+      {
+        "ts": 1797483087161,
+        "price": 0.0365,
+        "volume": 0
+      },
+      {
+        "ts": 1797549259341,
+        "price": 0.0365,
+        "volume": 0
+      }
+    ],
+    "fills": [
+      {
+        "ts": 1794165351000,
+        "price": 0.015,
+        "usdc": 38.12,
+        "wallet": "0x66f94e9c2b5d0d0079d96693ef15fb7a281eadb9",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1794443341000,
+        "price": 0.016,
+        "usdc": 80,
+        "wallet": "0x66f94e9c2b5d0d0079d96693ef15fb7a281eadb9",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1794447430000,
+        "price": 0.015,
+        "usdc": 7.5,
+        "wallet": "0x66f94e9c2b5d0d0079d96693ef15fb7a281eadb9",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1794499228000,
+        "price": 0.014,
+        "usdc": 0.13,
+        "wallet": "0x221142303a2d8f55c13760d12cc2ce9dd133f15b",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1794499482000,
+        "price": 0.015,
+        "usdc": 13.53,
+        "wallet": "0x66f94e9c2b5d0d0079d96693ef15fb7a281eadb9",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1794571593000,
+        "price": 0.014,
+        "usdc": 112.11,
+        "wallet": "0x221142303a2d8f55c13760d12cc2ce9dd133f15b",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1794571593000,
+        "price": 0.014,
+        "usdc": 6.49,
+        "wallet": "0x221142303a2d8f55c13760d12cc2ce9dd133f15b",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1794589081000,
+        "price": 0.014,
+        "usdc": 1.4,
+        "wallet": "0x221142303a2d8f55c13760d12cc2ce9dd133f15b",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1794612211000,
+        "price": 0.015,
+        "usdc": 200,
+        "wallet": "0x516c4dfb3c5d7f3b8f9052733738627c580d8bb5",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1794902386000,
+        "price": 0.016,
+        "usdc": 562.53,
+        "wallet": "0x5e73afb20c2b27caccdaad9e49b97fd336576697",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1794912646000,
+        "price": 0.016,
+        "usdc": 19.52,
+        "wallet": "0xc90240c20fa7f94672d77b8cad838c05b9e0cd14",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1794918871000,
+        "price": 0.016,
+        "usdc": 13,
+        "wallet": "0xc90240c20fa7f94672d77b8cad838c05b9e0cd14",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1794920263000,
+        "price": 0.016,
+        "usdc": 31.78,
+        "wallet": "0xc90240c20fa7f94672d77b8cad838c05b9e0cd14",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1794931916000,
+        "price": 0.017,
+        "usdc": 64.59,
+        "wallet": "0xb89f5425341719d298dc2f5b9a92374f5fde1c44",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1794935065000,
+        "price": 0.017,
+        "usdc": 120.13,
+        "wallet": "0x40cfb29411d29f4fa0908f2a121297042cccd21d",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1794957487000,
+        "price": 0.017,
+        "usdc": 199.59,
+        "wallet": "0x516c4dfb3c5d7f3b8f9052733738627c580d8bb5",
+        "role": "other",
+        "side": "SELL"
+      },
+      {
+        "ts": 1794957487000,
+        "price": 0.017,
+        "usdc": 49.87,
+        "wallet": "0x40cfb29411d29f4fa0908f2a121297042cccd21d",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1794957487000,
+        "price": 0.016,
+        "usdc": 43.72,
+        "wallet": "0xc90240c20fa7f94672d77b8cad838c05b9e0cd14",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1795039229000,
+        "price": 0.0162,
+        "usdc": 837.89,
+        "wallet": "0x5a218c7ad04135830a45c41aaed7294df7809318",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1795226995000,
+        "price": 0.012,
+        "usdc": 120,
+        "wallet": "0x011f2d377e56119fb09196dffb0948ae55711122",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1795232956000,
+        "price": 0.011,
+        "usdc": 0.69,
+        "wallet": "0xb89f5425341719d298dc2f5b9a92374f5fde1c44",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1795248203000,
+        "price": 0.011,
+        "usdc": 2.47,
+        "wallet": "0xb89f5425341719d298dc2f5b9a92374f5fde1c44",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1795990358000,
+        "price": 0.012,
+        "usdc": 83.61,
+        "wallet": "0x011f2d377e56119fb09196dffb0948ae55711122",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1796477425000,
+        "price": 0.017,
+        "usdc": 34,
+        "wallet": "0xd06113c05feb46f15749d02b7bb920122213d5e4",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1796675594000,
+        "price": 0.017,
+        "usdc": 3.25,
+        "wallet": "0x7e35a2a8cfd1eb1e69dacd043206db5a787f1a6c",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1796684345000,
+        "price": 0.017,
+        "usdc": 0.03,
+        "wallet": "0x7e35a2a8cfd1eb1e69dacd043206db5a787f1a6c",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1796687462000,
+        "price": 0.017,
+        "usdc": 0.03,
+        "wallet": "0x7e35a2a8cfd1eb1e69dacd043206db5a787f1a6c",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1796688222000,
+        "price": 0.017,
+        "usdc": 0.04,
+        "wallet": "0x7e35a2a8cfd1eb1e69dacd043206db5a787f1a6c",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1796704022000,
+        "price": 0.018,
+        "usdc": 278.51,
+        "wallet": "0xb89f5425341719d298dc2f5b9a92374f5fde1c44",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1796731472000,
+        "price": 0.019,
+        "usdc": 28.2,
+        "wallet": "0xd06113c05feb46f15749d02b7bb920122213d5e4",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1796735504000,
+        "price": 0.019,
+        "usdc": 0.1,
+        "wallet": "0xd06113c05feb46f15749d02b7bb920122213d5e4",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1796736826000,
+        "price": 0.019,
+        "usdc": 0.02,
+        "wallet": "0xd06113c05feb46f15749d02b7bb920122213d5e4",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1796742526000,
+        "price": 0.0259,
+        "usdc": 3499.86,
+        "wallet": "0xc4d1a863e9cc45d02ba22d3a1ae9ba7822018ce8",
+        "role": "focal",
+        "side": "BUY"
+      },
+      {
+        "ts": 1796744565000,
+        "price": 0.0287,
+        "usdc": 200,
+        "wallet": "0xbd869276ec0ed682e5af770377760bc7b2751f67",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1796748666000,
+        "price": 0.03,
+        "usdc": 198.93,
+        "wallet": "0xbad26fe5458e6219cec3e40272760e275e835296",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1796763827000,
+        "price": 0.029,
+        "usdc": 291.16,
+        "wallet": "0xaa6ea932c91ae1dc43bb5b9723b6953c728b04fe",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1796767214000,
+        "price": 0.03,
+        "usdc": 182.55,
+        "wallet": "0xaa6ea932c91ae1dc43bb5b9723b6953c728b04fe",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1796768825000,
+        "price": 0.028,
+        "usdc": 0.14,
+        "wallet": "0xe4b9359975e07a89fa8ada61d2848624c0da4d3a",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1796774953000,
+        "price": 0.028,
+        "usdc": 0.03,
+        "wallet": "0xe4b9359975e07a89fa8ada61d2848624c0da4d3a",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1796787198000,
+        "price": 0.028,
+        "usdc": 0.03,
+        "wallet": "0xe4b9359975e07a89fa8ada61d2848624c0da4d3a",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1796797296000,
+        "price": 0.028,
+        "usdc": 22.4,
+        "wallet": "0xe4b9359975e07a89fa8ada61d2848624c0da4d3a",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1796801094000,
+        "price": 0.026,
+        "usdc": 19.31,
+        "wallet": "0xbad26fe5458e6219cec3e40272760e275e835296",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1796803306000,
+        "price": 0.026,
+        "usdc": 125.12,
+        "wallet": "0xbad26fe5458e6219cec3e40272760e275e835296",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1796826175000,
+        "price": 0.025,
+        "usdc": 13.44,
+        "wallet": "0xc4d1a863e9cc45d02ba22d3a1ae9ba7822018ce8",
+        "role": "focal",
+        "side": "BUY"
+      },
+      {
+        "ts": 1796843480000,
+        "price": 0.027,
+        "usdc": 33.75,
+        "wallet": "0x011f2d377e56119fb09196dffb0948ae55711122",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1796843499000,
+        "price": 0.027,
+        "usdc": 0.06,
+        "wallet": "0x011f2d377e56119fb09196dffb0948ae55711122",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1796855392000,
+        "price": 0.027,
+        "usdc": 185,
+        "wallet": "0x516c4dfb3c5d7f3b8f9052733738627c580d8bb5",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1796856167000,
+        "price": 0.028,
+        "usdc": 100,
+        "wallet": "0x04ac1f3cd180ed3fa4c5cb25adbb35c7bf4b6451",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1796859224000,
+        "price": 0.031,
+        "usdc": 224.07,
+        "wallet": "0x4d0121458bb2f96c6440c0f3835d675ad3ce1645",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1796986006000,
+        "price": 0.031,
+        "usdc": 30,
+        "wallet": "0x04ac1f3cd180ed3fa4c5cb25adbb35c7bf4b6451",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1797078504000,
+        "price": 0.032,
+        "usdc": 6.99,
+        "wallet": "0xbd869276ec0ed682e5af770377760bc7b2751f67",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1797127654000,
+        "price": 0.0334,
+        "usdc": 306.86,
+        "wallet": "0x1a8534ba1a8023793851865aac5bf52c81f5c99a",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1797133489000,
+        "price": 0.035,
+        "usdc": 2,
+        "wallet": "0x1a8534ba1a8023793851865aac5bf52c81f5c99a",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1797218182000,
+        "price": 0.033,
+        "usdc": 967,
+        "wallet": "0x0c2619b92cd24c8d7f347244cba2af3275f1d223",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1797259279000,
+        "price": 0.035,
+        "usdc": 964.99,
+        "wallet": "0x0c2619b92cd24c8d7f347244cba2af3275f1d223",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1797262560000,
+        "price": 0.035,
+        "usdc": 0.01,
+        "wallet": "0x0c2619b92cd24c8d7f347244cba2af3275f1d223",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1797355982000,
+        "price": 0.036,
+        "usdc": 964,
+        "wallet": "0x96960b52e99274179f2f3f33e4a9e74540282bc3",
+        "role": "other",
+        "side": "BUY"
+      },
+      {
+        "ts": 1797359870000,
+        "price": 0.0376,
+        "usdc": 500,
+        "wallet": "0x9ee58f537edd39c1ef4bbe0de6055d5a2d5b83d6",
+        "role": "other",
+        "side": "BUY"
+      }
+    ]
+  },
+  "graph": {
+    "nodes": [
+      {
+        "id": "0xc4d1a863e9cc45d02ba22d3a1ae9ba7822018ce8",
+        "label": "0xc4d1...8ce8",
+        "kind": "focal",
+        "usdc": 3513.3,
+        "capped": false
+      },
+      {
+        "id": "0x5e73afb20c2b27caccdaad9e49b97fd336576697",
+        "label": "0x5e73...6697",
+        "kind": "peer",
+        "usdc": 562.53,
+        "capped": false
+      },
+      {
+        "id": "0x66f94e9c2b5d0d0079d96693ef15fb7a281eadb9",
+        "label": "0x66f9...adb9",
+        "kind": "peer",
+        "usdc": 503.86,
+        "capped": false
+      },
+      {
+        "id": "0x9ee58f537edd39c1ef4bbe0de6055d5a2d5b83d6",
+        "label": "0x9ee5...83d6",
+        "kind": "peer",
+        "usdc": 500,
+        "capped": false
+      },
+      {
+        "id": "0xb89f5425341719d298dc2f5b9a92374f5fde1c44",
+        "label": "0xb89f...1c44",
+        "kind": "peer",
+        "usdc": 477.67,
+        "capped": false
+      },
+      {
+        "id": "0x4bfb41d5b3570defd03c39a9a4d8de6bd8b8982e",
+        "label": "POLYMARKET COLLATERAL / HUB [CAPPED]",
+        "kind": "hub",
+        "usdc": 3513.3,
+        "capped": true
+      }
+    ],
+    "edges": [
+      {
+        "src": "0x4bfb41d5b3570defd03c39a9a4d8de6bd8b8982e",
+        "dst": "0xc4d1a863e9cc45d02ba22d3a1ae9ba7822018ce8",
+        "kind": "prior_collateral_balance",
+        "amountUsd": 3513.3,
+        "ts": null,
+        "tx": "",
+        "syncDeltaMinutes": null
+      }
+    ],
+    "cappedHubs": 1,
+    "siblingCount": 0,
+    "directFunderOverlap": false,
+    "syncBridgeCohort": false,
+    "source": "polygon_public_rpc",
+    "rpcRequestsUsed": 1
+  }
+}

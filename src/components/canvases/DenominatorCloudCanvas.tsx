@@ -78,10 +78,10 @@ export function DenominatorCloudCanvas({
     return () => obs.disconnect();
   }, []);
 
-  const padL = 50;
+  const padL = 56;
   const padR = 20;
-  const padT = 18;
-  const padB = 34;
+  const padT = 22;
+  const padB = 42;
   const pw = Math.max(40, size.w - padL - padR);
   const ph = Math.max(40, size.h - padT - padB);
 
@@ -129,8 +129,10 @@ export function DenominatorCloudCanvas({
         ctx.lineTo(x, padT + ph);
         ctx.stroke();
         ctx.fillStyle = C.faint;
-        ctx.fillText(lbl, x - 12, size.h - 10);
+        ctx.fillText(lbl, x - 12, size.h - 20);
       }
+      ctx.fillStyle = C.muted;
+      ctx.fillText("BET SIZE (USD, LOG SCALE)", padL + pw / 2 - 74, size.h - 5);
       // Y ticks: Entry Price 0c..100c
       for (const p of [0.15, 0.35, 0.65, 0.9]) {
         const y = Math.round(padT + (1 - p) * ph) + 0.5;
@@ -140,24 +142,26 @@ export function DenominatorCloudCanvas({
         ctx.lineTo(padL + pw, y);
         ctx.stroke();
         ctx.fillStyle = C.faint;
-        ctx.fillText(`${Math.round(p * 100)}c`, 10, y + 3);
+        ctx.fillText(`${Math.round(p * 100)}¢`, 14, y + 3);
       }
+      ctx.fillStyle = C.muted;
+      ctx.fillText("ENTRY", 8, 12);
 
-      // Dashed density contour: Degen Graveyard Zone ($1k–$45k, 3c–38c)
+      // Dashed density contour: Lookalike Loser Zone ($1k–$45k, 3c–38c)
       ctx.save();
-      ctx.strokeStyle = botView ? "rgba(201, 107, 99, 0.4)" : "rgba(111, 111, 106, 0.45)";
+      ctx.strokeStyle = botView ? "rgba(212, 117, 108, 0.45)" : "rgba(111, 111, 106, 0.45)";
       ctx.setLineDash([4, 4]);
       const g1 = projectPoint(3.0, 0.38, 0);
       const g2 = projectPoint(4.65, 0.03, 0);
       ctx.strokeRect(g1.px, g1.py, g2.px - g1.px, g2.py - g1.py);
+      const zoneLbl = botView
+        ? "5,901 LOSERS HIDDEN (WHAT ALERT BOTS HIDE)"
+        : "5,901 SIMILAR BETS THAT SETTLED AT $0";
+      const zlw = ctx.measureText(zoneLbl).width;
+      ctx.fillStyle = "rgba(10,10,10,0.88)";
+      ctx.fillRect(g1.px, Math.max(padT + 2, g1.py - 16), zlw + 8, 14);
       ctx.fillStyle = botView ? C.loss : C.muted;
-      ctx.fillText(
-        botView
-          ? "BOT VIEW: 5,901 LOOKALIKE LOSERS HIDDEN (SURVIVORSHIP BIAS)"
-          : "LOOKALIKE GRAVEYARD (5,901 -> $0)",
-        g1.px,
-        Math.max(padT + 10, g1.py - 6)
-      );
+      ctx.fillText(zoneLbl, g1.px + 4, Math.max(padT + 12, g1.py - 6));
       ctx.restore();
     } else {
       // X ticks: Account age 0d, 3d, 14d, 90d, 365d
@@ -175,8 +179,10 @@ export function DenominatorCloudCanvas({
         ctx.lineTo(x, padT + ph);
         ctx.stroke();
         ctx.fillStyle = C.faint;
-        ctx.fillText(lbl, x - 8, size.h - 10);
+        ctx.fillText(lbl, x - 8, size.h - 20);
       }
+      ctx.fillStyle = C.muted;
+      ctx.fillText("ACCOUNT AGE AT ENTRY (DAYS)", padL + pw / 2 - 80, size.h - 5);
       // Y ticks: $1k, $10k, $100k, $1M
       for (const [lu, lbl] of [
         [3, "$1k"],

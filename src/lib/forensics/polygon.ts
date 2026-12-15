@@ -132,29 +132,41 @@ async function rpcCall<T>(
   method: string,
   params: unknown[],
   budget: RpcBudget,
-  timeoutMs = 2400
+  timeoutMs = 1600
 ): Promise<T | null> {
   if (!budget.consume()) return null;
   const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method, params });
-  for (const rpc of POLYGON_RPCS) {
-    try {
-      const data = await fetchJsonTimeout<{ result?: T; error?: { message?: string } }>(
-        rpc,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body,
-        },
-        timeoutMs
-      );
-      if (data && data.result !== undefined && !data.error) {
-        return data.result;
-      }
-    } catch {
-      // Try next public RPC endpoint in pool
+  // Race the first two public RPC endpoints simultaneously for fast tail latency
+  const endpoints = POLYGON_RPCS.slice(0, 2);
+  const queryEndpoint = async (rpc: string): Promise<T> => {
+    const data = await fetchJsonTimeout<{ result?: T; error?: { message?: string } }>(
+      rpc,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body,
+      },
+      timeoutMs
+    );
+    if (data && data.result !== undefined && !data.error) {
+      return data.result;
     }
+    throw new Error(data?.error?.message || "RPC error");
+  };
+
+  try {
+    return await Promise.any(endpoints.map(queryEndpoint));
+  } catch {
+    // Try remaining fallback endpoints sequentially
+    for (const rpc of POLYGON_RPCS.slice(2)) {
+      try {
+        return await queryEndpoint(rpc);
+      } catch {
+        // continue
+      }
+    }
+    return null;
   }
-  return null;
 }
 
 async function fetchInboundViaEtherscan(

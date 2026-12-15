@@ -148,7 +148,7 @@ export function MicrostructureTapeCanvas({
     const toY = (p: number) => padT + (1 - Math.max(0, Math.min(1, p))) * priceH;
     const beamX = padL + scrub01 * pw;
 
-    // Horizontal probability grid (0c, 25c, 50c, 75c, 100c)
+    // Horizontal probability grid (0¢, 25¢, 50¢, 75¢, 100¢)
     ctx.font = `400 10px ${MONO}`;
     for (const p of [0, 0.25, 0.5, 0.75, 1]) {
       const y = Math.round(toY(p)) + 0.5;
@@ -159,8 +159,10 @@ export function MicrostructureTapeCanvas({
       ctx.lineTo(padL + pw, y);
       ctx.stroke();
       ctx.fillStyle = C.faint;
-      ctx.fillText(`${Math.round(p * 100)}c`, 8, y + 3);
+      ctx.fillText(`${Math.round(p * 100)}¢`, 10, y + 3);
     }
+    ctx.fillStyle = C.faint;
+    ctx.fillText("VOL", 12, volTop + volH - 4);
 
     // Time axis ticks (3 on compact viewports, 5 on desktop)
     const nTicks = size.w < 520 ? 2 : 4;

@@ -6,12 +6,15 @@ export const dynamic = "force-dynamic";
 
 export default function HomePage() {
   const replays = loadPmitReplays();
-  const initialDossier = replays[0];
+  // Default to the iconic coordinated US-Iran strike cluster so first-time visitors immediately see
+  // a rich multi-wallet Polygon graph, pre-news price move, and historical denominator in action.
+  const initialDossier =
+    replays.find((r) => r.id === "pmit-us-iran-strike-2026") || replays[0];
   if (!initialDossier) {
     return (
       <main className="gl-shell" style={{ paddingTop: 48 }}>
-        <p className="gl-micro">
-          PMIT kernel artifacts not compiled. Run `npm run compile:kernel`.
+        <p className="text-muted">
+          Historical benchmark data not compiled. Run `npm run compile:kernel`.
         </p>
       </main>
     );
