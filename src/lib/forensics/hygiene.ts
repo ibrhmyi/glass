@@ -1,12 +1,17 @@
 import type { HygieneFlag } from "../types";
 
 const SPORTS_PATTERNS: RegExp[] = [
-  /\b(nba|nfl|nhl|mlb|ufc|mma|pga|atp|wta|f1|formula\s*1|nascar|wnba|ncaa|mls|epl)\b/i,
-  /\b(premier league|champions league|europa league|la liga|serie a|bundesliga|ligue 1|world cup|super bowl|stanley cup|world series|march madness|playoffs|finals|grand slam|wimbledon|us open|roland garros)\b/i,
-  /\b(lakers|celtics|warriors|knicks|yankees|dodgers|chiefs|eagles|cowboys|arsenal|chelsea|liverpool|manchester (city|united)|real madrid|barcelona|bayern munich|psg|juventus|inter milan)\b/i,
+  /\b(nba|nfl|nhl|mlb|ufc|mma|pga|atp|wta|f1|formula\s*1|nascar|wnba|ncaa|ncaab|ncaaf|mls|epl|efl|ucl|uel)\b/i,
+  /\b(premier league|champions league|europa league|la liga|serie a|bundesliga|ligue 1|copa del rey|fa cup|carabao cup|world cup|super bowl|stanley cup|world series|march madness|playoffs|finals|grand slam|wimbledon|us open|roland garros)\b/i,
+  /\b(lakers|celtics|warriors|knicks|spurs|cavaliers|nuggets|bucks|sixers|clippers|suns|mavericks|rockets|grizzlies|thunder|timberwolves|heat|magic|pacers|hawks|bulls|nets|raptors|pistons|hornets|wizards|blazers|jazz|pelicans|kings|yankees|dodgers|mets|braves|astros|phillies|padres|cubs|red sox|chiefs|eagles|cowboys|ravens|bills|bengals|49ers|lions|packers|steelers|flames|sabres|red wings|bruins|rangers|oilers|panthers|avalanche|maple leafs|canucks|arsenal|chelsea|liverpool|manchester (city|united)|real madrid|barcelona|fc barcelona|bayern munich|psg|juventus|inter milan|ac milan|atletico madrid|tottenham|newcastle|aston villa|borussia dortmund)\b/i,
   /\b(vs\.?|versus)\s+[A-Z][a-z]+.*(win|spread|o\/u|over\/under|moneyline|goals|points|sets|maps)\b/i,
-  /\b(win on 20\d\d-\d\d-\d\d|match winner|first half|total goals|total points|spread:|o\/u \d)\b/i,
+  /^[^?]{2,65}\s+vs\.?\s+[^?]{2,65}$/i,
+  /\b(win on 20\d\d-\d\d-\d\d|match winner|first half|1st half|2nd half|total goals|total points|total rebounds|total assists|both teams to score|set winner|map \d+ winner|moneyline|spread:|o\/u \d|over\/under)\b/i,
+  /\b(fc|afc|cf|sc)\b.*\b(win|draw|score|spread)\b/i,
 ];
+
+const SPORTS_SLUG_PREFIX_RE =
+  /^(nba|nfl|nhl|mlb|mls|epl|efl|ucl|uel|cdr|cfb|cbb|ncaab|ncaaf|ufc|mma|atp|wta|f1|pga|wnba|lol|cs2|dota|val|laliga|seriea|bundesliga|ligue1)-/i;
 
 const SHORT_CRYPTO_PATTERNS: RegExp[] = [
   /\b(5m|15m|5-min|15-min|5 minute|15 minute|1-hour|hourly|4-hour)\b.*\b(btc|bitcoin|eth|ethereum|sol|solana|xrp|doge|crypto|up or down)\b/i,
@@ -45,16 +50,19 @@ const SPORTS_CATEGORIES = new Set([
 export function classifyMarketHygiene(
   question: string,
   category?: string | null,
-  tags?: string[]
+  tags?: string[],
+  slug?: string | null
 ): HygieneFlag {
   const catNorm = (category || "").trim().toLowerCase();
   const tagSet = new Set((tags || []).map((t) => t.trim().toLowerCase()));
+  const slugNorm = (slug || "").trim().toLowerCase();
 
   if (SHORT_CRYPTO_PATTERNS.some((re) => re.test(question))) {
     return "SHORT_CRYPTO_PLACEBO_REGIME";
   }
   if (
     SPORTS_CATEGORIES.has(catNorm) ||
+    SPORTS_SLUG_PREFIX_RE.test(slugNorm) ||
     Array.from(tagSet).some((t) => SPORTS_CATEGORIES.has(t)) ||
     SPORTS_PATTERNS.some((re) => re.test(question))
   ) {

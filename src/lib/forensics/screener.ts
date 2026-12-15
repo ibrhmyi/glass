@@ -231,11 +231,14 @@ export async function fetchSmartMoneyLeaderboard(
       const [monthly, allTime] = await Promise.all([pullPeriod("MONTH"), pullPeriod("ALL")]);
       const merged = new Map<string, SmartTraderInfo>();
       for (const t of allTime) merged.set(t.wallet, t);
+      // Always tag active monthly leaderboard traders as period="MONTH" so consensus queries active traders first!
       for (const t of monthly) {
         const prev = merged.get(t.wallet);
-        if (!prev || t.pnlUsd > prev.pnlUsd) {
-          merged.set(t.wallet, t);
-        }
+        merged.set(t.wallet, {
+          ...t,
+          pnlUsd: prev && prev.pnlUsd > t.pnlUsd ? prev.pnlUsd : t.pnlUsd,
+          period: "MONTH",
+        });
       }
       return Array.from(merged.values()).sort((a, b) => b.pnlUsd - a.pnlUsd);
     },
@@ -277,36 +280,58 @@ interface GammaMetaBasic {
   slug: string;
   eventSlug: string;
   category: string;
+  closed?: boolean;
+  yesPrice?: number;
 }
 
 async function fetchGammaMetaBatch(cids: string[]): Promise<Map<string, GammaMetaBasic>> {
   const out = new Map<string, GammaMetaBasic>();
-  const uniq = Array.from(new Set(cids.map((c) => c.toLowerCase()).filter((c) => c.startsWith("0x")))).slice(0, 40);
+  const uniq = Array.from(new Set(cids.map((c) => c.toLowerCase()).filter((c) => c.startsWith("0x")))).slice(0, 60);
   if (uniq.length === 0) return out;
-  try {
-    const qs = uniq.map((c) => `condition_ids=${encodeURIComponent(c)}`).join("&");
-    const rows = await fetchJson<
-      Array<{
-        conditionId?: string;
-        question?: string;
-        slug?: string;
-        category?: string;
-        events?: Array<{ slug?: string; category?: string }>;
-      }>
-    >(`${GAMMA_BASE}/markets?${qs}&limit=50`, 3500);
-    for (const m of rows || []) {
-      if (!m.conditionId || !m.question) continue;
-      const cid = m.conditionId.toLowerCase();
-      out.set(cid, {
-        conditionId: cid,
-        title: m.question,
-        slug: m.slug || cid,
-        eventSlug: m.events?.[0]?.slug || m.slug || cid,
-        category: m.category || m.events?.[0]?.category || "general",
-      });
+  // Query in chunks of 25 so URLs stay short and reliable
+  for (let i = 0; i < uniq.length; i += 25) {
+    const chunk = uniq.slice(i, i + 25);
+    try {
+      const qs = chunk.map((c) => `condition_ids=${encodeURIComponent(c)}`).join("&");
+      const rows = await fetchJson<
+        Array<{
+          conditionId?: string;
+          question?: string;
+          slug?: string;
+          category?: string;
+          closed?: boolean;
+          outcomePrices?: string | string[];
+          events?: Array<{ slug?: string; category?: string }>;
+        }>
+      >(`${GAMMA_BASE}/markets?${qs}&limit=50`, 3500);
+      for (const m of rows || []) {
+        if (!m.conditionId || !m.question) continue;
+        const cid = m.conditionId.toLowerCase();
+        let yesPrice: number | undefined;
+        try {
+          const arr = Array.isArray(m.outcomePrices)
+            ? m.outcomePrices
+            : typeof m.outcomePrices === "string"
+            ? JSON.parse(m.outcomePrices)
+            : [];
+          const p = Number(arr[0]);
+          if (Number.isFinite(p)) yesPrice = p;
+        } catch {
+          // ignore
+        }
+        out.set(cid, {
+          conditionId: cid,
+          title: m.question,
+          slug: m.slug || cid,
+          eventSlug: m.events?.[0]?.slug || m.slug || cid,
+          category: m.category || m.events?.[0]?.category || "general",
+          closed: Boolean(m.closed),
+          yesPrice,
+        });
+      }
+    } catch {
+      // Non-fatal metadata enrichment
     }
-  } catch {
-    // Non-fatal metadata enrichment
   }
   return out;
 }
@@ -520,7 +545,7 @@ export async function fetchLiveWhaleSweeps(
         const cluster = clusterCounts.get(ck);
         const sameSideWhaleCount = s.side === "BUY" ? cluster?.wallets.size ?? 1 : 1;
         const sameSideTotalUsdc = s.side === "BUY" ? Math.round(cluster?.usdc ?? s.totalUsdc) : Math.round(s.totalUsdc);
-        const hygieneFlag = classifyMarketHygiene(s.title, s.category);
+        const hygieneFlag = classifyMarketHygiene(s.title, s.category, undefined, s.eventSlug || s.slug);
 
         const kRes = queryPmitKernel({
           directionalCostUsdc: s.totalUsdc,
@@ -601,22 +626,30 @@ export async function fetchSmartMoneyConsensus(
   diag?: string[]
 ): Promise<SmartConsensusMarket[]> {
   return withCache<SmartConsensusMarket[]>(
-    "screener:consensus:v2",
+    "screener:consensus:v3",
     3 * 60_000,
     async () => {
-      const topTraders = Array.from(smartMap.values())
+      // Prioritize active MONTHLY top-PnL traders (who actually hold live open positions today!) + top ALL-TIME traders
+      const allSorted = Array.from(smartMap.values());
+      const monthlyActive = allSorted
+        .filter((t) => t.period === "MONTH")
         .sort((a, b) => b.pnlUsd - a.pnlUsd)
-        .slice(0, 24);
+        .slice(0, 26);
+      const allTimeExtra = allSorted
+        .filter((t) => t.period !== "MONTH")
+        .sort((a, b) => b.pnlUsd - a.pnlUsd)
+        .slice(0, 8);
+      const topTraders = [...monthlyActive, ...allTimeExtra];
       if (topTraders.length === 0) return [];
 
       const allPos: Array<{ trader: SmartTraderInfo; pos: RawPos }> = [];
-      for (let i = 0; i < topTraders.length; i += 12) {
-        const batch = topTraders.slice(i, i + 12);
+      for (let i = 0; i < topTraders.length; i += 17) {
+        const batch = topTraders.slice(i, i + 17);
         const results = await Promise.all(
           batch.map(async (trader) => {
             const urls = [
-              `${DATA_BASE}/v2/positions?user=${trader.wallet}&status=OPEN&limit=30`,
-              `${DATA_BASE}/v2/positions?user=${trader.wallet}&limit=30`,
+              `${DATA_BASE}/v2/positions?user=${trader.wallet}&status=OPEN&limit=50`,
+              `${DATA_BASE}/positions?user=${trader.wallet}&sizeThreshold=500&sortBy=CURRENT&limit=50`,
             ];
             for (const u of urls) {
               try {
@@ -624,9 +657,9 @@ export async function fetchSmartMoneyConsensus(
                 const rows = Array.isArray(raw) ? raw : raw.data || [];
                 if (rows.length > 0) return rows.map((pos) => ({ trader, pos }));
               } catch (err) {
-                if (i === 0) {
+                if (i === 0 && batch[0].wallet === trader.wallet) {
                   diag?.push(
-                    `positions err(${trader.wallet.slice(0, 8)}): ${err instanceof Error ? err.message : String(err)}`
+                    `positions err(${u.split("?")[0]}): ${err instanceof Error ? err.message : String(err)}`
                   );
                 }
               }
@@ -637,24 +670,21 @@ export async function fetchSmartMoneyConsensus(
         for (const r of results) allPos.push(...r);
       }
 
-      // Enrich missing titles from Gamma if v2/positions omits title
-      const missingCids = new Set<string>();
-      for (const { pos } of allPos) {
-        const cid = (pos.condition_id || pos.conditionId || "").toLowerCase();
-        if (cid.startsWith("0x") && !pos.title) missingCids.add(cid);
+      if (allPos.length === 0) {
+        diag?.push(`consensus: 0 positions across ${topTraders.length} top traders`);
+        return [];
       }
-      const metaMap = missingCids.size > 0 ? await fetchGammaMetaBatch(Array.from(missingCids)) : new Map<string, GammaMetaBasic>();
 
+      // STEP 1: Group active positions by conditionId FIRST (before fetching Gamma titles!)
       const byMarket = new Map<
         string,
         {
           conditionId: string;
           eventSlug: string;
-          title: string;
+          title: string | null;
           yesUsd: number;
           noUsd: number;
           curYesPrice: number;
-          hygieneFlag: HygieneFlag;
           traders: SmartConsensusMarket["traders"];
         }
       >();
@@ -662,19 +692,17 @@ export async function fetchSmartMoneyConsensus(
       for (const { trader, pos } of allPos) {
         if (pos.redeemable) continue;
         const cid = (pos.condition_id || pos.conditionId || "").toLowerCase();
-        const meta = metaMap.get(cid);
-        const title = pos.title || meta?.title;
-        if (!cid.startsWith("0x") || !title) continue;
+        if (!cid.startsWith("0x")) continue;
 
         const size = safeNum(pos.current_size ?? pos.size);
-        const avgP = safeNum(pos.avg_price ?? pos.avgPrice ?? pos.price);
+        const avgP = safeNum(pos.avg_price ?? pos.avgPrice);
         let val = safeNum(pos.current_value ?? pos.currentValue);
-        let curP = safeNum(pos.cur_price ?? pos.curPrice);
+        let curP = safeNum(pos.cur_price ?? pos.curPrice ?? pos.price);
         if (curP <= 0 && size > 0 && val > 0) curP = Math.min(0.999, val / size);
         if (curP <= 0) curP = avgP;
         if (val <= 0 && size > 0 && curP > 0) val = size * curP;
 
-        if (val < 1500 || curP <= 0.02 || curP >= 0.97) continue;
+        if (val < 1000 || curP <= 0.02 || curP >= 0.97) continue;
 
         const outcome =
           pos.outcome ||
@@ -682,12 +710,11 @@ export async function fetchSmartMoneyConsensus(
         const isYes = outcome.toLowerCase() === "yes";
         const entry = byMarket.get(cid) || {
           conditionId: cid,
-          eventSlug: pos.event_slug || pos.eventSlug || meta?.eventSlug || pos.slug || cid,
-          title,
+          eventSlug: pos.event_slug || pos.eventSlug || pos.slug || cid,
+          title: pos.title || null,
           yesUsd: 0,
           noUsd: 0,
           curYesPrice: isYes ? curP : 1 - curP,
-          hygieneFlag: classifyMarketHygiene(title, meta?.category),
           traders: [],
         };
 
@@ -710,10 +737,38 @@ export async function fetchSmartMoneyConsensus(
         byMarket.set(cid, entry);
       }
 
+      // STEP 2: Keep candidate markets with >= 2 distinct top traders on the same side
+      const candidates = Array.from(byMarket.values())
+        .filter((m) => {
+          const dom = m.yesUsd >= m.noUsd ? "yes" : "no";
+          const domCount = new Set(
+            m.traders.filter((t) => t.outcome.toLowerCase() === dom).map((t) => t.wallet)
+          ).size;
+          return domCount >= 2;
+        })
+        .sort(
+          (a, b) =>
+            b.traders.length * Math.log10(Math.max(b.yesUsd + b.noUsd, 1000)) -
+            a.traders.length * Math.log10(Math.max(a.yesUsd + a.noUsd, 1000))
+        )
+        .slice(0, 45);
+
+      if (candidates.length === 0) {
+        diag?.push(
+          `consensus: ${allPos.length} pos across ${byMarket.size} markets, sample keys=${Object.keys(allPos[0]?.pos || {}).join(",")}`
+        );
+        return [];
+      }
+
+      // STEP 3: Batch-enrich ONLY the consensus candidates from Gamma for titles, slugs, closed status & categories
+      const metaMap = await fetchGammaMetaBatch(candidates.map((c) => c.conditionId));
+
       const markets: SmartConsensusMarket[] = [];
-      for (const m of byMarket.values()) {
-        const uniqueWallets = new Set(m.traders.map((t) => t.wallet));
-        if (uniqueWallets.size < 2) continue;
+      for (const m of candidates) {
+        const meta = metaMap.get(m.conditionId);
+        if (meta?.closed) continue;
+        const title = m.title || meta?.title;
+        if (!title) continue;
 
         const dominantOutcome = m.yesUsd >= m.noUsd ? "Yes" : "No";
         const dominantTraders = m.traders
@@ -726,13 +781,18 @@ export async function fetchSmartMoneyConsensus(
         const avgEntry =
           dominantTraders.reduce((s, t) => s + t.avgPrice * t.currentValueUsd, 0) /
           Math.max(1, domSum);
-        const curPrice = dominantOutcome === "Yes" ? m.curYesPrice : 1 - m.curYesPrice;
+        const yesP = meta?.yesPrice ?? m.curYesPrice;
+        const curPrice = dominantOutcome === "Yes" ? yesP : 1 - yesP;
+        if (curPrice <= 0.02 || curPrice >= 0.98) continue;
+
         const combinedPnl = dominantTraders.reduce((s, t) => s + t.traderPnlUsd, 0);
+        const eventSlug = meta?.eventSlug || m.eventSlug;
+        const hygieneFlag = classifyMarketHygiene(title, meta?.category, undefined, eventSlug);
 
         markets.push({
           conditionId: m.conditionId,
-          eventSlug: m.eventSlug,
-          title: m.title,
+          eventSlug,
+          title,
           dominantOutcome,
           yesSmartUsdc: Math.round(m.yesUsd),
           noSmartUsdc: Math.round(m.noUsd),
@@ -742,7 +802,7 @@ export async function fetchSmartMoneyConsensus(
           avgEntryPrice: Math.round(avgEntry * 1000) / 1000,
           curPrice: Math.round(curPrice * 1000) / 1000,
           priceMoveCents: Math.round((curPrice - avgEntry) * 1000) / 10,
-          hygieneFlag: m.hygieneFlag,
+          hygieneFlag,
           traders: dominantTraders.slice(0, 6),
         });
       }
@@ -812,7 +872,12 @@ export async function fetchVolumeSpikes(): Promise<VolumeSpikeMarket[]> {
         const spikeRatio = Math.round((v24 / dailyBaseline) * 10) / 10;
         const change = Math.round(safeNum(m.oneDayPriceChange) * 1000) / 1000;
         const category = m.category || m.events?.[0]?.category || "general";
-        const hygieneFlag = classifyMarketHygiene(m.question, category);
+        const hygieneFlag = classifyMarketHygiene(
+          m.question,
+          category,
+          undefined,
+          m.events?.[0]?.slug || m.slug
+        );
 
         out.push({
           conditionId: m.conditionId.toLowerCase(),

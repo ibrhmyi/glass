@@ -14,6 +14,14 @@ test("Gate 2: Market hygiene classifier flags sports and short-horizon crypto ca
     "SPORTS_PLACEBO_REGIME"
   );
   assert.equal(
+    classifyMarketHygiene("Spurs vs. Cavaliers", "general"),
+    "SPORTS_PLACEBO_REGIME"
+  );
+  assert.equal(
+    classifyMarketHygiene("Spread: Real Zaragoza (-2.5)", "general", undefined, "cdr-zar-fcb-2026-12-15"),
+    "SPORTS_PLACEBO_REGIME"
+  );
+  assert.equal(
     classifyMarketHygiene("Bitcoin 15m Up or Down at 2:15 PM ET?", "crypto"),
     "SHORT_CRYPTO_PLACEBO_REGIME"
   );
@@ -108,7 +116,7 @@ test("Gate 2: Live public wire-clock & PMIT replay audit fixtures work determini
     "Will the Federal Reserve cut interest rates in December?",
     Date.now() - 2 * 3600_000
   );
-  assert.ok(["PRE_WIRE", "POST_WIRE", "NO_WIRE_MATCH"].includes(wire.status));
+  assert.ok(["PRE_WIRE", "POST_WIRE", "BACKGROUND_CONTEXT", "NO_WIRE_MATCH"].includes(wire.status));
 
   const replays = loadPmitReplays();
   assert.equal(replays.length, 6);
