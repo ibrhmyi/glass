@@ -110,7 +110,7 @@ function summarizeWalletPortfolio(
   };
 }
 
-function summarizeWalletHistory(
+export function summarizeWalletHistory(
   activity: RawTrade[],
   focalConditionId: string,
   focalFirstBuyMs: number,
@@ -124,7 +124,6 @@ function summarizeWalletHistory(
 } {
   const focalCid = focalConditionId.toLowerCase();
   const priorMarkets = new Set<string>();
-  const allOtherMarkets = new Set<string>();
   let totalLifetimeUsdc = focalCostUsdc;
   let earliestTs = focalFirstBuyMs;
   const marketBuys = new Map<string, number>();
@@ -133,8 +132,9 @@ function summarizeWalletHistory(
   for (const row of activity) {
     const cid = (row.condition_id || row.conditionId || "").toLowerCase();
     const rawTs = row.timestamp ?? row.created_at ?? row.createdAt;
-    let ts = focalFirstBuyMs;
-    if (typeof rawTs === "number" && Number.isFinite(rawTs)) {
+    // Untimed rows stay NaN: they count toward lifetime volume but never as "prior"
+    let ts = Number.NaN;
+    if (typeof rawTs === "number" && Number.isFinite(rawTs) && rawTs > 0) {
       ts = rawTs > 1e12 ? rawTs : rawTs * 1000;
     } else if (typeof rawTs === "string" && rawTs.trim()) {
       const asNum = Number(rawTs);
@@ -145,16 +145,17 @@ function summarizeWalletHistory(
         if (Number.isFinite(parsed)) ts = parsed;
       }
     }
-    if (ts > 0 && ts < earliestTs) earliestTs = ts;
+    const isPrior = Number.isFinite(ts) && ts < focalFirstBuyMs;
+    if (isPrior && ts < earliestTs) earliestTs = ts;
 
     const usdc = Number(row.usdc_size ?? row.usdcSize ?? row.amount ?? 0) || 0;
     const type = String(row.type || "TRADE").toUpperCase();
     if (cid && cid !== focalCid) {
-      allOtherMarkets.add(cid);
-      if (ts < focalFirstBuyMs) priorMarkets.add(cid);
+      if (isPrior) priorMarkets.add(cid);
       if (type === "TRADE" && String(row.side || "BUY").toUpperCase() === "BUY") {
         totalLifetimeUsdc += usdc;
-        marketBuys.set(cid, (marketBuys.get(cid) || 0) + usdc);
+        // Win rate is "prior": only bets placed before the focal entry
+        if (isPrior) marketBuys.set(cid, (marketBuys.get(cid) || 0) + usdc);
       } else if (type === "REDEEM") {
         marketRedeems.set(cid, (marketRedeems.get(cid) || 0) + usdc);
       }
@@ -187,7 +188,9 @@ function summarizeWalletHistory(
 
   return {
     accountAgeDays,
-    nPriorMarkets: priorMarkets.size > 0 ? priorMarkets.size : allOtherMarkets.size,
+    // Never fall back to markets traded AFTER the entry: that turned fresh wallets into
+    // "veterans" (look-ahead) and skewed both the k-NN twins and the posted copy.
+    nPriorMarkets: priorMarkets.size,
     focalShareOfLifetimeVolume: focalShare,
     priorWinRateExclMarket: priorWinRate,
   };
