@@ -37,8 +37,12 @@ npx playwright install chromium
 # 2. (Optional) Recompile PMIT v2.0.0 static artifacts from local PMIT release directory
 npm run compile:kernel
 
-# 3. Run automated verification suites (Gate 1 Kernel + Gate 2 Forensics/Polygon/Wire)
+# 3. Run automated verification suites
+#    Gate 1 kernel + Gate 2 forensics (live network), plus offline suites for hygiene,
+#    econ netting, wire clock, Polygon tracing, wallet history, screener, cache,
+#    X copy/compliance, OAuth signing and the v2 media upload/publish flow
 npm test
+npm run typecheck
 
 # 4. Run dev server (serves at http://localhost:3000/glass; / redirects to /glass)
 npm run dev
