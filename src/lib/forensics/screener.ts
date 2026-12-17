@@ -270,6 +270,8 @@ interface GlobalTradeRaw {
   outcome?: string;
   outcomeIndex?: number | string;
   outcome_index?: number | string;
+  transactionHash?: string;
+  transaction_hash?: string;
   name?: string;
   pseudonym?: string;
 }
@@ -482,7 +484,11 @@ export async function fetchLiveWhaleSweeps(
           r.outcome ||
           (idxRaw !== undefined && Number(idxRaw) === 1 ? "No" : "Yes");
 
-        const dedupKey = `${cid}:${wallet}:${side}:${Math.round(ts / 1000)}:${Math.round(usdc)}`;
+        // Global 25k/10k and targeted queries overlap; prefer the tx hash when the API provides it
+        const txHash = String(r.transaction_hash || r.transactionHash || "").toLowerCase();
+        const dedupKey = txHash
+          ? `${txHash}:${wallet}:${side}:${outcome}:${Math.round(usdc * 100)}`
+          : `${cid}:${wallet}:${side}:${outcome}:${Math.round(ts / 1000)}:${Math.round(usdc)}`;
         if (seenFill.has(dedupKey)) continue;
         seenFill.add(dedupKey);
 
@@ -564,7 +570,9 @@ export async function fetchLiveWhaleSweeps(
         else if (s.totalUsdc >= 50_000) signalTag = "MEGA_SWEEP";
 
         return {
-          id: `${s.conditionId.slice(0, 12)}-${s.wallet.slice(0, 8)}-${s.side}`,
+          // Unique per (market, wallet, side, outcome): the old 12/8-char prefix id collided when
+          // one wallet swept both YES and NO in a market, duplicating React keys in the sweeps table
+          id: `${s.conditionId}-${s.wallet}-${s.side}-${s.outcome}`.toLowerCase(),
           conditionId: s.conditionId,
           eventSlug: s.eventSlug,
           slug: s.slug,
