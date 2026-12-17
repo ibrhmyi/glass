@@ -16,14 +16,65 @@ function fmtCompactUsd(v: number): string {
   return `$${Math.round(abs).toLocaleString("en-US")}`;
 }
 
+const EMOJI_RE = /[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu;
+const URL_RE = /\bhttps?:\/\/\S+/gi;
+const DOMAIN_DOT_RE =
+  /\b([a-z0-9][a-z0-9-]*)\.(com|net|org|io|ai|me|co|xyz|gg|app|dev|news|us|uk|tv|fm|so|sh|markets|finance|link|ly)\b/gi;
+
+/**
+ * Makes third-party text (market questions, outcome labels) safe for a zero-URL,
+ * zero-emoji post: drops emojis and links, and defangs bare domains ("x.ai" ->
+ * "x[.]ai") so X does not auto-link them.
+ */
+export function sanitizeForPost(text: string): string {
+  return text
+    .replace(URL_RE, "")
+    .replace(/\bwww\./gi, "")
+    .replace(DOMAIN_DOT_RE, "$1[.]$2")
+    .replace(EMOJI_RE, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function fmtShortQuestion(q: string, maxLen = 68): string {
-  const clean = q.replace(/\s+/g, " ").trim();
+  const clean = sanitizeForPost(q);
   return clean.length <= maxLen ? clean : `${clean.slice(0, maxLen - 1).trimEnd()}...`;
 }
 
-function clamp280(text: string): string {
-  if (text.length <= 278) return text;
-  return text.slice(0, 275).trimEnd() + "...";
+/**
+ * X's weighted character count (twitter-text v3 config): code points in the
+ * Latin/General-Punctuation ranges weigh 1, everything else (CJK, emoji, etc.) 2.
+ */
+export function xWeightedLength(text: string): number {
+  let n = 0;
+  for (const ch of text) n += charWeight(ch.codePointAt(0) ?? 0);
+  return n;
+}
+
+function charWeight(cp: number): number {
+  if (
+    cp <= 4351 ||
+    (cp >= 8192 && cp <= 8205) ||
+    (cp >= 8208 && cp <= 8223) ||
+    (cp >= 8242 && cp <= 8247)
+  ) {
+    return 1;
+  }
+  return 2;
+}
+
+/** Truncates on code-point boundaries so the weighted length stays <= 280. */
+export function clamp280(text: string): string {
+  if (xWeightedLength(text) <= 278) return text;
+  let out = "";
+  let used = 0;
+  for (const ch of text) {
+    const w = charWeight(ch.codePointAt(0) ?? 0);
+    if (used + w > 275) break;
+    out += ch;
+    used += w;
+  }
+  return out.trimEnd() + "...";
 }
 
 /**
@@ -34,7 +85,13 @@ function clamp280(text: string): string {
  * - Provides BOTH strict <= 280-char (standard free X accounts) AND long-form (X Premium) variants
  */
 export function generateXCopy(dossier: AuditDossier): XCopyBundle {
-  const { focal, verdict, graph, market, wireClock } = dossier;
+  const { verdict, graph, wireClock } = dossier;
+  const market = { ...dossier.market, question: sanitizeForPost(dossier.market.question) };
+  const focal = {
+    ...dossier.focal,
+    outcomeLabel: sanitizeForPost(dossier.focal.outcomeLabel) || "position",
+    walletShort: sanitizeForPost(dossier.focal.walletShort) || dossier.focal.walletShort,
+  };
   const sizeStr = fmtCompactUsd(focal.directionalCostUsdc);
   const vwapStr = `${(focal.vwapPrice * 100).toFixed(1)}c`;
   const losingTwins = verdict.nearestTwins.filter((t) => !t.won).length;
