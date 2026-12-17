@@ -66,8 +66,11 @@ export function isDuplicatePost(
  * Governance & X algorithm assertion:
  * Main post must contain ZERO URLs and ZERO emojis.
  */
+const BARE_DOMAIN_RE =
+  /\b[a-z0-9][a-z0-9-]*\.(?:com|net|org|io|ai|me|co|xyz|gg|app|dev|news|us|uk|tv|fm|so|sh|markets|finance|link|ly)\b/i;
+
 export function assertMainPostCompliance(text: string): void {
-  if (/https?:\/\/|www\.|iyildiz\.me|polymarket\.com/i.test(text)) {
+  if (/https?:\/\/|www\.|iyildiz\.me|polymarket\.com/i.test(text) || BARE_DOMAIN_RE.test(text)) {
     throw new Error("Compliance violation: main X post must contain ZERO URLs.");
   }
   if (/\p{Extended_Pictographic}/u.test(text)) {
@@ -82,32 +85,42 @@ function percentEncode(str: string): string {
   );
 }
 
-function buildOAuth1Header(
+function byteOrder(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/**
+ * RFC 5849 OAuth 1.0a HMAC-SHA1 Authorization header.
+ * Parameters are percent-encoded first, then sorted by encoded key and value in
+ * byte order (section 3.4.1.3.2) — not locale order, which can reorder `_`, digits
+ * and mixed case differently and silently break the signature.
+ * `nonce` / `timestamp` are injectable for deterministic tests only.
+ */
+export function buildOAuth1Header(
   method: string,
   url: string,
   creds: XCredentials,
-  extraParams: Record<string, string> = {}
+  extraParams: Record<string, string> = {},
+  fixed: { nonce?: string; timestamp?: string } = {}
 ): string {
   const parsedUrl = new URL(url);
-  const baseUrl = `${parsedUrl.origin}${parsedUrl.pathname}`;
+  const baseUrl = `${parsedUrl.protocol}//${parsedUrl.host.toLowerCase()}${parsedUrl.pathname}`;
   const oauthParams: Record<string, string> = {
     oauth_consumer_key: creds.apiKey,
-    oauth_nonce: crypto.randomBytes(16).toString("hex"),
+    oauth_nonce: fixed.nonce ?? crypto.randomBytes(16).toString("hex"),
     oauth_signature_method: "HMAC-SHA1",
-    oauth_timestamp: Math.floor(Date.now() / 1000).toString(),
+    oauth_timestamp: fixed.timestamp ?? Math.floor(Date.now() / 1000).toString(),
     oauth_token: creds.accessToken,
     oauth_version: "1.0",
   };
 
   const allParams: Array<[string, string]> = [];
-  parsedUrl.searchParams.forEach((v, k) => allParams.push([k, v]));
-  for (const [k, v] of Object.entries(extraParams)) allParams.push([k, v]);
-  for (const [k, v] of Object.entries(oauthParams)) allParams.push([k, v]);
+  parsedUrl.searchParams.forEach((v, k) => allParams.push([percentEncode(k), percentEncode(v)]));
+  for (const [k, v] of Object.entries(extraParams)) allParams.push([percentEncode(k), percentEncode(v)]);
+  for (const [k, v] of Object.entries(oauthParams)) allParams.push([percentEncode(k), percentEncode(v)]);
 
-  allParams.sort((a, b) => (a[0] === b[0] ? a[1].localeCompare(b[1]) : a[0].localeCompare(b[0])));
-  const paramString = allParams
-    .map(([k, v]) => `${percentEncode(k)}=${percentEncode(v)}`)
-    .join("&");
+  allParams.sort((a, b) => byteOrder(a[0], b[0]) || byteOrder(a[1], b[1]));
+  const paramString = allParams.map(([k, v]) => `${k}=${v}`).join("&");
 
   const sigBase = [
     method.toUpperCase(),
