@@ -693,7 +693,9 @@ export async function fetchSmartMoneyConsensus(
           yesUsd: number;
           noUsd: number;
           curYesPrice: number;
-          traders: SmartConsensusMarket["traders"];
+          // sideIdx 0 = first outcome ("Yes", "Up", candidate A), 1 = second
+          traders: Array<SmartConsensusMarket["traders"][number] & { sideIdx: 0 | 1 }>;
+          labels: [string, string];
         }
       >();
 
@@ -715,7 +717,18 @@ export async function fetchSmartMoneyConsensus(
         const outcome =
           pos.outcome ||
           (pos.outcome_index !== undefined && Number(pos.outcome_index) === 1 ? "No" : "Yes");
-        const isYes = outcome.toLowerCase() === "yes";
+        // Side comes from outcome_index when the API gives it: label-matching "yes" sent every
+        // non-Yes/No market ("Up"/"Down", candidate names) entirely to the NO bucket.
+        const idx = pos.outcome_index;
+        const sideIdx: 0 | 1 =
+          idx !== undefined && idx !== null && String(idx) !== ""
+            ? Number(idx) === 1
+              ? 1
+              : 0
+            : outcome.toLowerCase() === "no"
+            ? 1
+            : 0;
+        const isYes = sideIdx === 0;
         const entry = byMarket.get(cid) || {
           conditionId: cid,
           eventSlug: pos.event_slug || pos.eventSlug || pos.slug || cid,
@@ -724,7 +737,9 @@ export async function fetchSmartMoneyConsensus(
           noUsd: 0,
           curYesPrice: isYes ? curP : 1 - curP,
           traders: [],
+          labels: ["Yes", "No"] as [string, string],
         };
+        entry.labels[sideIdx] = outcome;
 
         if (isYes) entry.yesUsd += val;
         else entry.noUsd += val;
@@ -740,6 +755,7 @@ export async function fetchSmartMoneyConsensus(
             currentValueUsd: Math.round(val),
             avgPrice: Math.round((avgP > 0 ? avgP : curP) * 1000) / 1000,
             cashPnlUsd: Math.round(safeNum(pos.cash_pnl ?? pos.cashPnl)),
+            sideIdx,
           });
         }
         byMarket.set(cid, entry);
@@ -748,9 +764,9 @@ export async function fetchSmartMoneyConsensus(
       // STEP 2: Keep candidate markets with >= 2 distinct top traders on the same side
       const candidates = Array.from(byMarket.values())
         .filter((m) => {
-          const dom = m.yesUsd >= m.noUsd ? "yes" : "no";
+          const dom = m.yesUsd >= m.noUsd ? 0 : 1;
           const domCount = new Set(
-            m.traders.filter((t) => t.outcome.toLowerCase() === dom).map((t) => t.wallet)
+            m.traders.filter((t) => t.sideIdx === dom).map((t) => t.wallet)
           ).size;
           return domCount >= 2;
         })
@@ -778,10 +794,12 @@ export async function fetchSmartMoneyConsensus(
         const title = m.title || meta?.title;
         if (!title) continue;
 
-        const dominantOutcome = m.yesUsd >= m.noUsd ? "Yes" : "No";
+        const domIdx: 0 | 1 = m.yesUsd >= m.noUsd ? 0 : 1;
+        const dominantOutcome = m.labels[domIdx];
         const dominantTraders = m.traders
-          .filter((t) => t.outcome.toLowerCase() === dominantOutcome.toLowerCase())
-          .sort((a, b) => b.currentValueUsd - a.currentValueUsd);
+          .filter((t) => t.sideIdx === domIdx)
+          .sort((a, b) => b.currentValueUsd - a.currentValueUsd)
+          .map(({ sideIdx: _s, ...t }) => t);
 
         if (dominantTraders.length < 2) continue;
 
@@ -790,7 +808,7 @@ export async function fetchSmartMoneyConsensus(
           dominantTraders.reduce((s, t) => s + t.avgPrice * t.currentValueUsd, 0) /
           Math.max(1, domSum);
         const yesP = meta?.yesPrice ?? m.curYesPrice;
-        const curPrice = dominantOutcome === "Yes" ? yesP : 1 - yesP;
+        const curPrice = domIdx === 0 ? yesP : 1 - yesP;
         if (curPrice <= 0.02 || curPrice >= 0.98) continue;
 
         const combinedPnl = dominantTraders.reduce((s, t) => s + t.traderPnlUsd, 0);
