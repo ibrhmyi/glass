@@ -15,6 +15,12 @@ let diskAvailable: boolean | null = null;
 
 function ensureDiskDir(): boolean {
   if (diskAvailable !== null) return diskAvailable;
+  // GLASS_DISK_CACHE=0 keeps runs hermetic (tests): otherwise results cached on disk by an
+  // earlier run (TTL up to minutes) are served back and can mask regressions.
+  if (process.env.GLASS_DISK_CACHE === "0") {
+    diskAvailable = false;
+    return diskAvailable;
+  }
   try {
     fs.mkdirSync(DISK_CACHE_DIR, { recursive: true });
     diskAvailable = true;
