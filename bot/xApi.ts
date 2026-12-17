@@ -15,7 +15,7 @@ export interface PostedLedgerEntry {
   postedAtUtc: string;
   mode: "ANOMALY" | "RESOLVED_RECEIPT";
   mainTweetId: string;
-  replyTweetId: string;
+  replyTweetId: string | null;
 }
 
 const LEDGER_PATH = path.join(process.cwd(), "bot", "state", "posted_ledger.json");
@@ -139,51 +139,66 @@ export function buildOAuth1Header(
   return `OAuth ${headerParts.join(", ")}`;
 }
 
-async function uploadVideoChunked(
+const MEDIA_BASE = "https://api.x.com/2/media/upload";
+
+interface ProcessingInfo {
+  state: string;
+  check_after_secs?: number;
+  error?: { message?: string };
+}
+
+/** v2 responses nest under `data`; tolerate the legacy flat shape too. */
+function readProcessingInfo(json: unknown): ProcessingInfo | undefined {
+  const j = json as { data?: { processing_info?: ProcessingInfo }; processing_info?: ProcessingInfo };
+  return j?.data?.processing_info ?? j?.processing_info;
+}
+
+/**
+ * Chunked MP4 upload on the X API v2 media endpoints (initialize -> append -> finalize ->
+ * STATUS poll). The legacy `command=INIT|APPEND|FINALIZE` protocol on upload.twitter.com /
+ * POST /2/media/upload is documented by X as the previous protocol.
+ * JSON and multipart bodies are not part of the OAuth 1.0a signature base, so only query
+ * parameters are signed.
+ */
+export async function uploadVideoChunked(
   videoPath: string,
-  creds: XCredentials
+  creds: XCredentials,
+  opts: { maxProcessingWaitMs?: number; sleep?: (ms: number) => Promise<void> } = {}
 ): Promise<string> {
-  const uploadUrl = "https://upload.twitter.com/1.1/media/upload.json";
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const maxWaitMs = opts.maxProcessingWaitMs ?? 10 * 60_000;
   const fileBuf = fs.readFileSync(videoPath);
   const totalBytes = fileBuf.length;
 
-  // 1. INIT
-  const initParams = {
-    command: "INIT",
-    total_bytes: String(totalBytes),
-    media_type: "video/mp4",
-    media_category: "tweet_video",
-  };
-  const initRes = await fetch(uploadUrl, {
+  // 1. INITIALIZE (JSON body)
+  const initUrl = `${MEDIA_BASE}/initialize`;
+  const initRes = await fetch(initUrl, {
     method: "POST",
     headers: {
-      Authorization: buildOAuth1Header("POST", uploadUrl, creds, initParams),
-      "Content-Type": "application/x-www-form-urlencoded",
+      Authorization: buildOAuth1Header("POST", initUrl, creds),
+      "Content-Type": "application/json",
     },
-    body: new URLSearchParams(initParams).toString(),
+    body: JSON.stringify({ media_type: "video/mp4", total_bytes: totalBytes, media_category: "tweet_video" }),
   });
   if (!initRes.ok) {
     throw new Error(`X Media INIT failed (${initRes.status}): ${await initRes.text()}`);
   }
-  const initJson = (await initRes.json()) as { media_id_string: string };
-  const mediaId = initJson.media_id_string;
+  const initJson = (await initRes.json()) as { data?: { id?: string }; media_id_string?: string };
+  const mediaId = initJson.data?.id ?? initJson.media_id_string;
+  if (!mediaId) throw new Error("X Media INIT returned no media id");
 
-  // 2. APPEND (2MB chunks)
-  const chunkSize = 2 * 1024 * 1024;
+  // 2. APPEND (multipart, 4 MB segments; server max is 8 MB)
+  const chunkSize = 4 * 1024 * 1024;
+  const appendUrl = `${MEDIA_BASE}/${encodeURIComponent(mediaId)}/append`;
   let segmentIndex = 0;
   for (let offset = 0; offset < totalBytes; offset += chunkSize) {
     const chunk = fileBuf.subarray(offset, Math.min(totalBytes, offset + chunkSize));
     const form = new FormData();
-    form.append("command", "APPEND");
-    form.append("media_id", mediaId);
     form.append("segment_index", String(segmentIndex));
     form.append("media", new Blob([chunk], { type: "application/octet-stream" }), "chunk.mp4");
-
-    const appendRes = await fetch(uploadUrl, {
+    const appendRes = await fetch(appendUrl, {
       method: "POST",
-      headers: {
-        Authorization: buildOAuth1Header("POST", uploadUrl, creds),
-      },
+      headers: { Authorization: buildOAuth1Header("POST", appendUrl, creds) },
       body: form,
     });
     if (!appendRes.ok) {
@@ -193,31 +208,25 @@ async function uploadVideoChunked(
   }
 
   // 3. FINALIZE
-  const finParams = { command: "FINALIZE", media_id: mediaId };
-  const finRes = await fetch(uploadUrl, {
+  const finUrl = `${MEDIA_BASE}/${encodeURIComponent(mediaId)}/finalize`;
+  const finRes = await fetch(finUrl, {
     method: "POST",
-    headers: {
-      Authorization: buildOAuth1Header("POST", uploadUrl, creds, finParams),
-      "Content-Type": "application/x-www-form-urlencoded",
-    },
-    body: new URLSearchParams(finParams).toString(),
+    headers: { Authorization: buildOAuth1Header("POST", finUrl, creds) },
   });
   if (!finRes.ok) {
     throw new Error(`X Media FINALIZE failed (${finRes.status}): ${await finRes.text()}`);
   }
-  let finJson = (await finRes.json()) as {
-    processing_info?: { state: string; check_after_secs?: number; error?: { message?: string } };
-  };
+  let info = readProcessingInfo(await finRes.json());
 
-  // 4. STATUS polling until succeeded
-  while (
-    finJson.processing_info &&
-    (finJson.processing_info.state === "pending" ||
-      finJson.processing_info.state === "in_progress")
-  ) {
-    const waitSec = Math.max(2, Math.min(15, finJson.processing_info.check_after_secs || 3));
-    await new Promise((r) => setTimeout(r, waitSec * 1000));
-    const statusUrl = `${uploadUrl}?command=STATUS&media_id=${encodeURIComponent(mediaId)}`;
+  // 4. STATUS polling, bounded so a stuck transcode cannot burn the whole CI job
+  const deadline = Date.now() + maxWaitMs;
+  while (info && (info.state === "pending" || info.state === "in_progress")) {
+    if (Date.now() >= deadline) {
+      throw new Error(`X Media processing still "${info.state}" after ${Math.round(maxWaitMs / 1000)}s`);
+    }
+    const waitSec = Math.max(1, Math.min(15, info.check_after_secs || 3));
+    await sleep(waitSec * 1000);
+    const statusUrl = `${MEDIA_BASE}?command=STATUS&media_id=${encodeURIComponent(mediaId)}`;
     const stRes = await fetch(statusUrl, {
       method: "GET",
       headers: { Authorization: buildOAuth1Header("GET", statusUrl, creds) },
@@ -225,13 +234,11 @@ async function uploadVideoChunked(
     if (!stRes.ok) {
       throw new Error(`X Media STATUS failed (${stRes.status})`);
     }
-    finJson = (await stRes.json()) as typeof finJson;
+    info = readProcessingInfo(await stRes.json());
   }
 
-  if (finJson.processing_info?.state === "failed") {
-    throw new Error(
-      `X Media processing failed: ${finJson.processing_info.error?.message || "unknown"}`
-    );
+  if (info?.state === "failed") {
+    throw new Error(`X Media processing failed: ${info.error?.message || "unknown"}`);
   }
 
   return mediaId;
@@ -258,15 +265,23 @@ async function postTweet(
   return json.data.id;
 }
 
+/**
+ * Posts the native-video main post, then the permalink self-reply.
+ * Once the main post exists it is NEVER reported as a thrown error: the caller must record
+ * it in the dedup ledger, otherwise the next scheduled run would post the same thread again.
+ * A failed self-reply is returned as `replyError` instead.
+ */
 export async function publishNativeVideoThread(params: {
   videoPath: string;
   tweetMain: string;
   tweetSelfReply: string;
   replyDelaySec: number;
   creds: XCredentials;
-}): Promise<{ mainTweetId: string; replyTweetId: string }> {
+  sleep?: (ms: number) => Promise<void>;
+}): Promise<{ mainTweetId: string; replyTweetId: string | null; replyError?: string }> {
+  const sleep = params.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   assertMainPostCompliance(params.tweetMain);
-  const mediaId = await uploadVideoChunked(params.videoPath, params.creds);
+  const mediaId = await uploadVideoChunked(params.videoPath, params.creds, { sleep });
 
   const mainTweetId = await postTweet(
     {
@@ -276,17 +291,21 @@ export async function publishNativeVideoThread(params: {
     params.creds
   );
 
-  if (params.replyDelaySec > 0) {
-    await new Promise((r) => setTimeout(r, params.replyDelaySec * 1000));
+  try {
+    if (params.replyDelaySec > 0) await sleep(params.replyDelaySec * 1000);
+    const replyTweetId = await postTweet(
+      {
+        text: params.tweetSelfReply,
+        reply: { in_reply_to_tweet_id: mainTweetId },
+      },
+      params.creds
+    );
+    return { mainTweetId, replyTweetId };
+  } catch (err) {
+    return {
+      mainTweetId,
+      replyTweetId: null,
+      replyError: err instanceof Error ? err.message : String(err),
+    };
   }
-
-  const replyTweetId = await postTweet(
-    {
-      text: params.tweetSelfReply,
-      reply: { in_reply_to_tweet_id: mainTweetId },
-    },
-    params.creds
-  );
-
-  return { mainTweetId, replyTweetId };
 }

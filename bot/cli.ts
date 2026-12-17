@@ -211,7 +211,7 @@ async function cmdPublish(): Promise<void> {
   }
 
   console.log(`[glass:publish] Uploading video.mp4 & publishing X thread for ${dossier.id}...`);
-  const { mainTweetId, replyTweetId } = await publishNativeVideoThread({
+  const { mainTweetId, replyTweetId, replyError } = await publishNativeVideoThread({
     videoPath,
     tweetMain: mainPostText,
     tweetSelfReply: copy.selfReplyPermalink,
@@ -229,7 +229,12 @@ async function cmdPublish(): Promise<void> {
     replyTweetId,
   });
   savePostedLedger(ledger);
-  console.log(`[glass:publish] Published main=${mainTweetId}, self-reply=${replyTweetId}`);
+  console.log(`[glass:publish] Published main=${mainTweetId}, self-reply=${replyTweetId ?? "FAILED"}`);
+  if (replyError) {
+    // Ledger is already saved, so tomorrow's run will not repost; surface the failure in CI
+    console.error(`[glass:publish] Self-reply failed (main post is live): ${replyError}`);
+    process.exitCode = 1;
+  }
 }
 
 async function main(): Promise<void> {
