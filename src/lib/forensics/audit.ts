@@ -295,9 +295,18 @@ export async function runLiveAudit(rawInput: string): Promise<AuditDossier> {
         firstBuyUtc: new Date(pos.firstBuyTsMs).toISOString().replace(/\.\d{3}Z$/, "Z"),
       }));
 
-      const focalPos = explicitFocalWallet
-        ? positions.find((p) => p.wallet === explicitFocalWallet) || rankedPositions[0].pos
-        : rankedPositions[0].pos;
+      // Never silently swap in a different wallet: a dossier (or a live--<cid>--<wallet>
+      // permalink) that names one address but shows another is a misattribution.
+      const explicitPos = explicitFocalWallet
+        ? positions.find((p) => p.wallet === explicitFocalWallet.toLowerCase())
+        : undefined;
+      if (explicitFocalWallet && !explicitPos) {
+        throw new Error(
+          `${truncAddr(explicitFocalWallet)} has no net directional position >= $100 in "${market.question}" ` +
+            `(fully exited, hedged YES+NO, or fills not yet indexed).`
+        );
+      }
+      const focalPos = explicitPos || rankedPositions[0].pos;
 
       // Compute 60-minute copy-trading follower shockwave after focal's first buy
       const followWinEnd = focalPos.firstBuyTsMs + 60 * 60_000;
