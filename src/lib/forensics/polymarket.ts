@@ -33,9 +33,10 @@ export function parseAuditQuery(rawInput: string): ParsedAuditQuery {
 
   if (parts.length >= 2) {
     const walletPart = parts.find((p) => /^0x[0-9a-fA-F]{40}$/.test(p));
-    const otherPart = parts.find((p) => p !== walletPart);
-    if (walletPart && otherPart) {
-      mainPart = otherPart;
+    // Keep every remaining word: "fed rate cut 0xabc..." must not collapse to just "fed"
+    const rest = parts.filter((p) => p !== walletPart);
+    if (walletPart && rest.length > 0) {
+      mainPart = rest.join(" ");
       explicitWallet = walletPart.toLowerCase();
     }
   }
@@ -50,11 +51,17 @@ export function parseAuditQuery(rawInput: string): ParsedAuditQuery {
   // Polymarket URL parsing
   try {
     const u = new URL(mainPart.startsWith("http") ? mainPart : `https://${mainPart}`);
-    if (u.hostname.includes("polymarket.com")) {
+    const host = u.hostname.toLowerCase();
+    if (host === "polymarket.com" || host.endsWith(".polymarket.com")) {
       const segs = u.pathname.split("/").filter(Boolean);
       const qWallet = u.searchParams.get("wallet") || u.searchParams.get("user");
       if (qWallet && /^0x[0-9a-fA-F]{40}$/.test(qWallet) && !explicitWallet) {
         explicitWallet = qWallet.toLowerCase();
+      }
+      // /event/<event-slug>/<market-slug> links one specific market inside the event:
+      // audit that market, not the event's highest-volume one
+      if (segs[0] === "event" && segs[1] && segs[2]) {
+        return { kind: "url_market", value: segs[2].toLowerCase(), focalWallet: explicitWallet };
       }
       if (segs[0] === "event" && segs[1]) {
         return { kind: "url_event", value: segs[1], focalWallet: explicitWallet };
@@ -70,7 +77,13 @@ export function parseAuditQuery(rawInput: string): ParsedAuditQuery {
     // Not a URL — treat as slug
   }
 
-  return { kind: "slug", value: mainPart.toLowerCase(), focalWallet: explicitWallet };
+  // Typed words ("fed rate cut march") -> Gamma's hyphenated slug form ("fed-rate-cut-march")
+  const slug = mainPart
+    .toLowerCase()
+    .replace(/['’]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return { kind: "slug", value: slug || mainPart.toLowerCase(), focalWallet: explicitWallet };
 }
 
 async function fetchJson<T>(url: string, timeoutMs = 3500): Promise<T> {
