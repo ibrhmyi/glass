@@ -224,11 +224,14 @@ export async function runLiveAudit(rawInput: string): Promise<AuditDossier> {
       if (parsed.kind === "wallet") {
         const activity = await fetchWalletActivity(parsed.value);
         // Find largest/most recent trade conditionId for this wallet
+        // Largest BUY: a large SELL is usually an exit, and auditing that market would
+        // find no remaining directional position for this wallet.
         const tradeRows = activity
           .filter(
             (a) =>
               Boolean(a.condition_id || a.conditionId) &&
-              String(a.type || "TRADE").toUpperCase() === "TRADE"
+              String(a.type || "TRADE").toUpperCase() === "TRADE" &&
+              String(a.side || "BUY").toUpperCase() === "BUY"
           )
           .sort(
             (a, b) =>
