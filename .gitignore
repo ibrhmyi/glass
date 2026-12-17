@@ -9,3 +9,4 @@ bot/out/
 *.tsbuildinfo
 .DS_Store
 .vercel
+bot/state/dossiers/

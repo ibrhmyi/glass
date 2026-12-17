@@ -104,7 +104,9 @@ jobs:
         run: |
           git config user.name "glass-bot[bot]"
           git config user.email "glass-bot@users.noreply.github.com"
-          git add bot/state/
+          # Only the small state files: full dossiers (~30 KB each, up to ~18 per scan) are
+          # rebuilt on demand and would bloat git history by ~1 MB/day if committed.
+          git add bot/state/*.json
           git diff --cached --quiet && exit 0
           git commit -m "chore(bot): update tracked positions and posted ledger [skip ci]"
           # main may have moved during the run; rebase the state-only commit before pushing
