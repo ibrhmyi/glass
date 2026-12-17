@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { renderMotionFrame, renderStaticCard } from "@/lib/canvasRenderer";
 import type { AuditDossier, PmitCloudData } from "@/lib/types";
-import { generateXCopy } from "@/lib/xCopy";
+import { generateXCopy, xPostLength } from "@/lib/xCopy";
 
 interface Props {
   open: boolean;
@@ -79,6 +79,9 @@ export function ExportStudioDialog({ open, onClose, dossier, cloud }: Props) {
         : xCopy.dailyFlagshipMain
       : xCopy.selfReplyPermalink;
 
+  // X's own count (CJK/emoji weigh 2, links weigh 23), not UTF-16 .length
+  const activeLen = xPostLength(activeCopyText);
+
   const handleCopyText = async () => {
     try {
       await navigator.clipboard.writeText(activeCopyText);
@@ -114,12 +117,18 @@ export function ExportStudioDialog({ open, onClose, dossier, cloud }: Props) {
     try {
       const c = document.createElement("canvas");
       renderStaticCard(c, dossier, cloud, aspect);
-      const blob = await new Promise<Blob | null>((res) => c.toBlob(res, "image/png"));
-      if (blob && "ClipboardItem" in window) {
-        await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-        setCopied("PNG_COPIED");
-        setTimeout(() => setCopied(null), 1800);
+      if (!("ClipboardItem" in window) || !navigator.clipboard?.write) {
+        handleDownloadPng(); // no image clipboard support: never fail silently
+        return;
       }
+      // Hand ClipboardItem a Promise and call write() synchronously: awaiting toBlob() first
+      // drops the user-gesture activation in Safari, so the copy was always rejected there.
+      const blobPromise = new Promise<Blob>((res, rej) =>
+        c.toBlob((b) => (b ? res(b) : rej(new Error("toBlob failed"))), "image/png")
+      );
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": blobPromise })]);
+      setCopied("PNG_COPIED");
+      setTimeout(() => setCopied(null), 1800);
     } catch {
       handleDownloadPng();
     }
@@ -348,14 +357,14 @@ export function ExportStudioDialog({ open, onClose, dossier, cloud }: Props) {
               className="gl-micro"
               style={{
                 color:
-                  copyTab !== "permalink" && activeCopyText.length > 280
+                  copyTab !== "permalink" && activeLen > 280
                     ? "var(--gl-signal-cluster)"
                     : "var(--gl-faint)",
               }}
             >
-              {activeCopyText.length} CHARS
+              {activeLen} CHARS
               {copyTab !== "permalink"
-                ? activeCopyText.length <= 280
+                ? activeLen <= 280
                   ? " (STANDARD X OK)"
                   : " (X PREMIUM)"
                 : " · DEEP PERMALINK"}{" "}

@@ -105,3 +105,9 @@ test("Virality score ranks clusters and fresh underdog whales above favorite car
     prev = s;
   }
 });
+
+test("xPostLength counts links as 23 like X's t.co wrapping", async () => {
+  const { xPostLength } = await import("../src/lib/xCopy");
+  assert.equal(xPostLength("see https://iyildiz.me/glass/d/some-very-long-dossier-id-1234567890"), 4 + 23);
+  assert.equal(xPostLength("\u{65E5}\u{672C} https://a.b"), 5 + 23);
+});

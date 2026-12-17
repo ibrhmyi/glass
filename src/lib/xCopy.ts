@@ -51,6 +51,16 @@ export function xWeightedLength(text: string): number {
   return n;
 }
 
+/** Length as X counts a post: weighted characters, with every http(s) URL counted as 23 (t.co). */
+export function xPostLength(text: string): number {
+  let urls = 0;
+  const stripped = text.replace(/https?:\/\/\S+/gi, () => {
+    urls++;
+    return "";
+  });
+  return xWeightedLength(stripped) + urls * 23;
+}
+
 function charWeight(cp: number): number {
   if (
     cp <= 4351 ||
