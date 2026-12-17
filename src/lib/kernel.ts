@@ -174,6 +174,7 @@ export function queryPmitKernel(
   for (let i = 0; i < usdcThresholds.length; i++) {
     if (input.directionalCostUsdc >= usdcThresholds[i]) ui = i;
   }
+  // Unknown age falls in the oldest bucket (most conservative: no freshness credit)
   let ai = ageThresholds.length - 1;
   for (let i = 0; i < ageThresholds.length; i++) {
     if (input.accountAgeDays <= ageThresholds[i]) {
@@ -222,7 +223,9 @@ export function queryPmitKernel(
     globalStratum.usdc_q_unflagged,
     kernel.thresholds.quantile_probs
   );
-  const freshnessBoost = input.accountAgeDays <= 7 ? 3.5 : input.accountAgeDays <= 30 ? 1.5 : 0;
+  const freshnessBoost = !Number.isFinite(input.accountAgeDays)
+    ? 0
+    : input.accountAgeDays <= 7 ? 3.5 : input.accountAgeDays <= 30 ? 1.5 : 0;
   const concentrationBoost = input.focalShareOfLifetimeVolume >= 0.85 ? 2.5 : 0;
   const rebuyBoost = input.signalRebuy15x ? 3.5 : 0;
   const ladderBoost = input.isShortestSufficient ? 2.0 : 0;
@@ -244,7 +247,9 @@ export function queryPmitKernel(
     Math.min(1, Math.max(0, input.focalShareOfLifetimeVolume)),
   ];
   const { mean, std } = kernel.knn_scaler;
-  const z = rawVec.map((v, i) => (v - mean[i]) / std[i]);
+  // A missing/NaN feature is imputed at the corpus mean (z = 0) instead of poisoning every
+  // distance with NaN, which made the twin sort order (and the cited twins) arbitrary.
+  const z = rawVec.map((v, i) => (Number.isFinite(v) && std[i] > 0 ? (v - mean[i]) / std[i] : 0));
 
   // Score all records and select top 5 with strict case diversity (<= 2 twins per case_id)
   const scored: Array<{ dist: number; rec: KnnRecord }> = [];
