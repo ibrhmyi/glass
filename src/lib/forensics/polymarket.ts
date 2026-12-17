@@ -154,19 +154,26 @@ export interface GammaProfileRaw {
   name?: string;
 }
 
-function parseTimestampMs(raw: number | string | undefined): number {
+/**
+ * Epoch seconds/ms or ISO string -> epoch ms. Returns NaN when the field is
+ * missing or unparseable: callers must not invent a time (stamping Date.now()
+ * would move an old fill after the public wire and flip the verdict regime).
+ */
+export function parseTimestampMs(raw: number | string | undefined | null): number {
   if (typeof raw === "number") {
+    if (!Number.isFinite(raw) || raw <= 0) return NaN;
     return raw > 1e12 ? raw : raw * 1000;
   }
-  if (typeof raw === "string") {
+  if (typeof raw === "string" && raw.trim() !== "") {
     const num = Number(raw);
-    if (Number.isFinite(num) && num > 0) {
+    if (Number.isFinite(num)) {
+      if (num <= 0) return NaN;
       return num > 1e12 ? num : num * 1000;
     }
     const parsed = Date.parse(raw);
     if (Number.isFinite(parsed)) return parsed;
   }
-  return Date.now();
+  return NaN;
 }
 
 function parseJsonArrayField(raw: string | string[] | undefined): string[] {
@@ -259,7 +266,12 @@ export async function resolveMarketFromGamma(
     const cid = rawMarket.conditionId.toLowerCase();
     const question = rawMarket.question || rawMarket.slug || cid;
     const category = rawMarket.category || eventCategory || "general";
-    const hygieneFlag: HygieneFlag = classifyMarketHygiene(question, category, eventTags);
+    const hygieneFlag: HygieneFlag = classifyMarketHygiene(
+      question,
+      category,
+      eventTags,
+      rawMarket.events?.[0]?.slug || eventSlug || rawMarket.slug
+    );
     const { resolved, outcome } = extractMarketOutcome(rawMarket);
     const siblings: LadderSibling[] = siblingMarkets
       .filter((s) => Boolean(s.conditionId))
@@ -547,10 +559,12 @@ export function reconstructEconPositions(trades: RawTrade[]): EconWalletPosition
         buyCost: 0,
         takerCount: 0,
         totalCount: 0,
-        firstPrice: price,
-        maxPrice: price,
-        firstTs: ts,
-        lastTs: ts,
+        // Entry stats are seeded by BUY fills only: a later SELL price must never
+        // count as "max price paid" or as the entry price for the 1.5x rebuy signal.
+        firstPrice: 0,
+        maxPrice: 0,
+        firstTs: Number.POSITIVE_INFINITY,
+        lastTs: Number.NEGATIVE_INFINITY,
         fillUsdcs: [],
         fills: [],
       };
@@ -563,16 +577,23 @@ export function reconstructEconPositions(trades: RawTrade[]): EconWalletPosition
       agg.buyShares += shares;
       agg.buyCost += usdc;
       agg.fillUsdcs.push(usdc);
-      if (ts < agg.firstTs) {
-        agg.firstTs = ts;
+      if (Number.isFinite(ts)) {
+        if (ts < agg.firstTs) {
+          agg.firstTs = ts;
+          agg.firstPrice = price;
+        }
+        if (ts > agg.lastTs) agg.lastTs = ts;
+      } else if (agg.firstPrice === 0) {
         agg.firstPrice = price;
       }
-      if (ts > agg.lastTs) agg.lastTs = ts;
       if (price > agg.maxPrice) agg.maxPrice = price;
     } else {
       agg.sellShares += shares;
     }
-    agg.fills.push({ ts, price, usdc: Math.round(usdc * 100) / 100, side });
+    // Untimed fills still count toward shares/cost but cannot be placed on the tape
+    if (Number.isFinite(ts)) {
+      agg.fills.push({ ts, price, usdc: Math.round(usdc * 100) / 100, side });
+    }
   }
 
   const results: EconWalletPosition[] = [];
@@ -592,6 +613,8 @@ export function reconstructEconPositions(trades: RawTrade[]): EconWalletPosition
     const dominantShares = dominantIdx === 0 ? dir0 : dir1;
     const agg = sideMap.get(dominantIdx);
     if (!agg || dominantShares <= 0 || agg.buyShares <= 0) continue;
+    // A position whose buys carry no timestamp cannot be placed against the wire clock
+    if (!Number.isFinite(agg.firstTs)) continue;
 
     const rawVwap = agg.buyCost / agg.buyShares;
     const directionalCost = dominantShares * rawVwap;
@@ -735,7 +758,8 @@ export function computeMarketFlowMetrics(
     parsed.push({ ts, tx, w, dir, sz });
   }
 
-  parsed.sort((a, b) => a.ts - b.ts);
+  // Untimed fills sort last and never pair as a <=90s round trip (NaN comparisons are false)
+  parsed.sort((a, b) => (Number.isFinite(a.ts) ? a.ts : Infinity) - (Number.isFinite(b.ts) ? b.ts : Infinity));
   const lastByWallet = new Map<string, { ts: number; dir: number; sz: number }>();
   let washFlaggedFills = 0;
 
