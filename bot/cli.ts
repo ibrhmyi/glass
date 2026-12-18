@@ -11,6 +11,7 @@ import {
 } from "../src/lib/forensics/dossiers";
 import { resolveMarketFromGamma } from "../src/lib/forensics/polymarket";
 import { generateXCopy } from "../src/lib/xCopy";
+import { canPublishLive, type LatestPick, type TargetSource } from "./pickGuard";
 import { renderDossierMedia } from "./render";
 import {
   assertMainPostCompliance,
@@ -114,20 +115,27 @@ async function cmdReceipts(): Promise<void> {
   );
 }
 
-function resolveTargetDossierId(): string {
-  const explicit = getArg("--dossier");
-  if (explicit) return explicit;
+function readLatestPick(): LatestPick | null {
   const pickPath = path.join(process.cwd(), "bot", "state", "latest_pick.json");
-  if (fs.existsSync(pickPath)) {
-    try {
-      const parsed = JSON.parse(fs.readFileSync(pickPath, "utf-8")) as { dossierId?: string };
-      if (parsed.dossierId) return parsed.dossierId;
-    } catch {
-      // fall through
-    }
+  if (!fs.existsSync(pickPath)) return null;
+  try {
+    return JSON.parse(fs.readFileSync(pickPath, "utf-8")) as LatestPick;
+  } catch {
+    return null;
   }
+}
+
+function resolveTarget(): { id: string; source: TargetSource; pick: LatestPick | null } {
+  const explicit = getArg("--dossier");
+  const pick = readLatestPick();
+  if (explicit) return { id: explicit, source: "explicit", pick };
+  if (pick?.dossierId) return { id: pick.dossierId, source: "pick", pick };
   const replays = loadPmitReplays();
-  return replays[0]?.id || "pmit-us-iran-strike-2026";
+  return { id: replays[0]?.id || "pmit-us-iran-strike-2026", source: "fallback", pick };
+}
+
+function resolveTargetDossierId(): string {
+  return resolveTarget().id;
 }
 
 async function cmdRender(): Promise<void> {
@@ -153,9 +161,18 @@ async function cmdRender(): Promise<void> {
 }
 
 async function cmdPublish(): Promise<void> {
-  const dossierId = resolveTargetDossierId();
+  const target = resolveTarget();
+  const dossierId = target.id;
   const outDir = getArg("--out") || path.join(process.cwd(), "bot", "out", todayStr());
-  const postLive = hasFlag("--post") && !hasFlag("--dry-run");
+  let postLive = hasFlag("--post") && !hasFlag("--dry-run");
+  if (postLive) {
+    const gate = canPublishLive(target.source, target.pick);
+    if (!gate.ok) {
+      console.error(`[glass:publish] Refusing live post for ${dossierId}: ${gate.reason}. Writing a dry-run package instead.`);
+      postLive = false;
+      process.exitCode = 1;
+    }
+  }
   const replyDelaySec = Number(getArg("--reply-delay-sec") || "30");
 
   const dossier = loadDossierById(dossierId);
