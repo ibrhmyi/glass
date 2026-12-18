@@ -23,7 +23,7 @@ Numerator-only Polymarket trackers alert whenever a fresh wallet bets `>= $5,000
 | **2. Live Forensic Pipeline** | `src/lib/forensics/`, `src/app/api/` | Polymarket Gamma + Data API v2 resolver, market hygiene filter (excludes sports & short-crypto candles from radar), economic-view netting, dual-backend hub-safe Polygon tracer (`ETHERSCAN_API_KEY` or zero-key Polygon JSON-RPC), public wire clock (Google News RSS + GDELT Doc 2.0), deterministic 4-regime verdict engine. |
 | **3. `#0a0a0a` Web App & 3 Canvases** | `src/components/`, `src/app/` | Editorial monochrome hairline UI (`iyildiz.me` tokens + optical prism scanline), 3 Retina 60fps canvases (Microstructure Tape with WebAudio micro-ticks, 7,556-point Denominator Cloud, Verlet Polygon Funding Constellation), keyboard precision (`/`, `Space`, `1/2/3`, `E`, `M`), deep permalinks (`/glass/d/<id>`). |
 | **4. X Reply-Sniper Studio** | `src/components/ExportStudioDialog.tsx`, `src/lib/canvasRenderer.ts` | Native `<dialog>` studio exporting pixel-exact offscreen Canvas retina PNG cards (`16:9` `2400x1350`, `4:5` `1600x2000`), 12s 60fps motion videos, and 3 zero-emoji X copy formats (Reply Sniper, Flagship Main Post with 0 URLs, Self-Reply #2 Permalink). |
-| **5. Autonomous Daily Bot** | `bot/`, `.github/workflows/daily_glass.yml` | `bot:scan`, `bot:receipts`, `bot:render` (headless Playwright + `ffmpeg` `1080p` `60fps` H.264 `.mp4`), and `bot:publish` (chunked X Media Upload + X API v2 native-video main post + delayed Self-Reply #2 permalink + 7-day deduplication ledger). |
+| **5. Autonomous Daily Bot** | `bot/`, `bot/daily_glass.workflow.yml` (parked; see [activation](./docs/DEPLOY.md#activating-github-actions)) | `bot:scan`, `bot:receipts`, `bot:render` (headless Playwright + `ffmpeg` `1080p` `60fps` H.264 `.mp4`), and `bot:publish` (chunked X Media Upload + X API v2 native-video main post + delayed Self-Reply #2 permalink + 7-day deduplication ledger). |
 
 ---
 
@@ -37,8 +37,12 @@ npx playwright install chromium
 # 2. (Optional) Recompile PMIT v2.0.0 static artifacts from local PMIT release directory
 npm run compile:kernel
 
-# 3. Run automated verification suites (Gate 1 Kernel + Gate 2 Forensics/Polygon/Wire)
+# 3. Run automated verification suites
+#    Gate 1 kernel + Gate 2 forensics (live network), plus offline suites for hygiene,
+#    econ netting, wire clock, Polygon tracing, wallet history, screener, cache,
+#    X copy/compliance, OAuth signing and the v2 media upload/publish flow
 npm test
+npm run typecheck
 
 # 4. Run dev server (serves at http://localhost:3000/glass; / redirects to /glass)
 npm run dev

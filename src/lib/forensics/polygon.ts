@@ -285,7 +285,7 @@ async function fetchInboundViaPolygonRpc(
       if (!log.topics || log.topics.length < 3) continue;
       const from = unpadTopicAddr(log.topics[1]);
       const to = unpadTopicAddr(log.topics[2]);
-      const rawVal = BigInt(log.data || "0x0");
+      const rawVal = /^0x[0-9a-fA-F]+$/.test(log.data || "") ? BigInt(log.data) : 0n;
       const amt = Number(rawVal) / 1e6;
       if (amt < 50) continue;
       const dedupKey = `${log.transactionHash}:${from}:${to}:${Math.round(amt)}`;
@@ -310,13 +310,9 @@ async function fetchInboundViaPolygonRpc(
   return byWallet;
 }
 
-async function checkIsDynamicHighDegreeHub(
-  addr: string,
-  latestBlock: number,
-  budget: RpcBudget
-): Promise<boolean> {
+async function checkIsDynamicHighDegreeHub(addr: string, budget: RpcBudget): Promise<boolean> {
   if (KNOWN_HUBS[addr]) return true;
-  if (latestBlock <= 0 || budget.used >= budget.max - 2) return false;
+  if (budget.used >= budget.max - 2) return false;
   // Quick outbound nonce check via eth_getTransactionCount (1 lightweight RPC call)
   // High-volume routers/CEX hot wallets have huge tx counts (> 2,500)
   const hexNonce = await rpcCall<string>("eth_getTransactionCount", [addr, "latest"], budget, 1400);
@@ -354,13 +350,19 @@ export async function tracePolygonFundingConstellation(
 
       if (etherscanKey) {
         source = "etherscan_v2_polygon";
-        const results = await Promise.all(
-          targetWallets.slice(0, 8).map(async (w) => ({
-            w,
-            txs: await fetchInboundViaEtherscan(w, etherscanKey, budget),
-          }))
-        );
-        for (const r of results) transfersByWallet.set(r.w, r.txs);
+        // Etherscan's free tier allows 5 calls/s; firing 8 at once silently dropped the
+        // rate-limited wallets (result is an error string, parsed as "no transfers").
+        const wallets = targetWallets.slice(0, 8);
+        for (let i = 0; i < wallets.length; i += 4) {
+          if (i > 0) await new Promise((r) => setTimeout(r, 1_050));
+          const results = await Promise.all(
+            wallets.slice(i, i + 4).map(async (w) => ({
+              w,
+              txs: await fetchInboundViaEtherscan(w, etherscanKey, budget),
+            }))
+          );
+          for (const r of results) transfersByWallet.set(r.w, r.txs);
+        }
       } else {
         const hexBlock = await rpcCall<string>("eth_blockNumber", [], budget, 2000);
         latestBlock = hexBlock ? parseInt(hexBlock, 16) : 0;
@@ -405,11 +407,13 @@ export async function tracePolygonFundingConstellation(
       const candidateFunders = Array.from(funderToRecipients.keys())
         .filter((f) => !KNOWN_HUBS[f])
         .slice(0, 4);
-      if (candidateFunders.length > 0 && latestBlock > 0) {
+      // Runs on BOTH backends: the Etherscan path never sets latestBlock, and gating on it
+      // let unlisted CEX hot wallets pass as "shared non-hub funders" (false clusters).
+      if (candidateFunders.length > 0) {
         const checks = await Promise.all(
           candidateFunders.map(async (f) => ({
             f,
-            isHub: await checkIsDynamicHighDegreeHub(f, latestBlock, budget),
+            isHub: await checkIsDynamicHighDegreeHub(f, budget),
           }))
         );
         for (const c of checks) {

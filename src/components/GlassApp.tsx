@@ -197,8 +197,18 @@ export function GlassApp({ initialDossier, initialReplays, isPermalinkView }: Pr
 
   useEffect(() => {
     loadScreener(false);
-    const id = setInterval(() => loadScreener(false), 45_000);
-    return () => clearInterval(id);
+    // Skip background polls while the tab is hidden; refresh once when it becomes visible again
+    const id = setInterval(() => {
+      if (document.visibilityState === "visible") loadScreener(false);
+    }, 45_000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") loadScreener(false);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [loadScreener]);
 
   useEffect(() => {
@@ -225,16 +235,23 @@ export function GlassApp({ initialDossier, initialReplays, isPermalinkView }: Pr
       setSearchResults([]);
       return;
     }
+    // A slower response for an older query must not overwrite results for the current one
+    let current = true;
     const timer = setTimeout(() => {
       fetch(apiUrl(`/search?q=${encodeURIComponent(trimmed)}`))
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => {
-          if (d?.results) setSearchResults(d.results);
+          if (current && d?.results) setSearchResults(d.results);
         })
         .catch(() => {});
     }, 200);
-    return () => clearTimeout(timer);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
   }, [query]);
+
+  const auditSeq = useRef(0);
 
   const syncUrlToDossier = useCallback((id: string) => {
     if (typeof window === "undefined") return;
@@ -254,9 +271,11 @@ export function GlassApp({ initialDossier, initialReplays, isPermalinkView }: Pr
       if (!trimmed) return;
       setSearchResults([]);
       setErrorMsg(null);
+      const seq = ++auditSeq.current;
 
       const localReplay = replays.find((r) => r.id === trimmed || r.caseId === trimmed);
       if (localReplay) {
+        setAuditLoading(false); // supersedes any in-flight network audit
         setDossier(localReplay);
         setHasInspected(true);
         setActiveTab("audit");
@@ -271,9 +290,16 @@ export function GlassApp({ initialDossier, initialReplays, isPermalinkView }: Pr
       setAuditLoading(true);
       try {
         const res = await fetch(apiUrl(`/audit?q=${encodeURIComponent(trimmed)}`));
-        const json = await res.json();
-        if (!res.ok) {
-          throw new Error(json.error || `Could not inspect market (${res.status})`);
+        // Gateway timeouts return HTML, not JSON: show a readable error instead of a parse error
+        const json = (await res.json().catch(() => null)) as (AuditDossier & { error?: string }) | null;
+        if (seq !== auditSeq.current) return; // a newer audit was started; drop this result
+        if (!res.ok || !json) {
+          throw new Error(
+            json?.error ||
+              (res.status === 504 || res.status === 502
+                ? "Inspection timed out upstream. Try again in a moment."
+                : `Could not inspect market (${res.status})`)
+          );
         }
         const nextDossier = json as AuditDossier;
         setDossier(nextDossier);
@@ -285,9 +311,11 @@ export function GlassApp({ initialDossier, initialReplays, isPermalinkView }: Pr
         setHighlightedTwinWallet(null);
         syncUrlToDossier(nextDossier.id);
       } catch (err) {
-        setErrorMsg(err instanceof Error ? err.message : "Inspection failed.");
+        if (seq === auditSeq.current) {
+          setErrorMsg(err instanceof Error ? err.message : "Inspection failed.");
+        }
       } finally {
-        setAuditLoading(false);
+        if (seq === auditSeq.current) setAuditLoading(false);
       }
     },
     [replays, syncUrlToDossier]
@@ -310,6 +338,9 @@ export function GlassApp({ initialDossier, initialReplays, isPermalinkView }: Pr
           target.tagName === "TEXTAREA" ||
           target.tagName === "SELECT" ||
           target.isContentEditable);
+
+      // Leave browser/OS shortcuts alone (Cmd/Ctrl+R must still reload, Cmd+E etc.)
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
 
       if (e.key === "/" && !isTyping) {
         e.preventDefault();

@@ -79,6 +79,7 @@ export function synthesizeVerdict(inputs: VerdictInputs): {
 
   const priceCents = (focal.vwapPrice * 100).toFixed(1);
   const losersOfTwins = kRes.nearestTwins.filter((t) => !t.won).length;
+  const twinTotal = kRes.nearestTwins.length;
   const fdrClause = `In PMIT's matched stratum (${kRes.stratumKey}), ${kRes.lookalikeLoserCount} of ${kRes.matchedUnflaggedTotal} unflagged wallets settled at $0 (${kRes.empiricalNoiseFdrPct.toFixed(1)}% empirical loss rate vs. ${impliedLossRatePct.toFixed(1)}% market-implied loss rate).`;
 
   let summary = "";
@@ -94,9 +95,9 @@ export function synthesizeVerdict(inputs: VerdictInputs): {
   } else if (regime === "FAVORITE CARRY — MARKET-IMPLIED ODDS") {
     summary = `${focal.walletShort} bought a heavy favorite (${fmtUsd(focal.directionalCostUsdc)} ${focal.outcomeLabel} at ${priceCents}c — ${((1 / focal.vwapPrice - 1) * 100).toFixed(1)}% max gross carry) with 0 Polygon sibling links. Low $0 rates on 80c+ contracts reflect consensus market odds, not pre-public edge. ${fdrClause}`;
   } else if (regime === "EXTREME SOLO TAIL — UNCLUSTERED") {
-    summary = `${focal.walletShort} sits in the ${kRes.tailPercentile.toFixed(1)}th PMIT size/conviction tail (${fmtUsd(focal.directionalCostUsdc)} at ${priceCents}c), with 0 detected Polygon sibling buyers and ${losersOfTwins}/5 nearest PMIT twins settling at $0. ${fdrClause}`;
+    summary = `${focal.walletShort} sits in the ${kRes.tailPercentile.toFixed(1)}th PMIT size/conviction tail (${fmtUsd(focal.directionalCostUsdc)} at ${priceCents}c), with 0 detected Polygon sibling buyers and ${losersOfTwins}/${twinTotal} nearest PMIT twins settling at $0. ${fdrClause}`;
   } else {
-    summary = `${focal.walletShort} (${fmtUsd(focal.directionalCostUsdc)} ${focal.outcomeLabel} at ${priceCents}c, ${focal.nPriorMarkets} prior markets) sits inside PMIT's 5,901-wallet lookalike-loser distribution with 0 sibling funding links and ${losersOfTwins}/5 nearest twins settling at $0. ${fdrClause}`;
+    summary = `${focal.walletShort} (${fmtUsd(focal.directionalCostUsdc)} ${focal.outcomeLabel} at ${priceCents}c, ${focal.nPriorMarkets} prior markets) sits inside PMIT's 5,901-wallet lookalike-loser distribution with 0 sibling funding links and ${losersOfTwins}/${twinTotal} nearest twins settling at $0. ${fdrClause}`;
   }
 
   return {

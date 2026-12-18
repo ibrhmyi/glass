@@ -1,0 +1,38 @@
+# Parked copy of .github/workflows/ci.yml — see docs/DEPLOY.md "Activating GitHub Actions".
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Tests (Gate 1 kernel, Gate 2 forensics, X bot)
+        run: npm test
+
+      - name: Production build
+        run: npm run build

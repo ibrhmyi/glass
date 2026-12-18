@@ -50,7 +50,7 @@ NEXT_PUBLIC_SITE_ORIGIN="https://glass.markets"
 
 ### Autonomous Daily X Bot (GitHub Actions Secrets)
 
-Configure these 4 OAuth 1.0a User Context secrets in **Repository Settings -> Secrets and variables -> Actions** to switch `.github/workflows/daily_glass.yml` from `--dry-run` to live publishing:
+Configure these 4 OAuth 1.0a User Context secrets in **Repository Settings -> Secrets and variables -> Actions** for `.github/workflows/daily_glass.yml`. Live posting also requires the repository **variable** `GLASS_BOT_LIVE=true` (Settings -> Secrets and variables -> Actions -> Variables); without it every scheduled run stays a `--dry-run` that uploads the rendered package as an artifact:
 
 - `X_API_KEY` (Consumer Key)
 - `X_API_SECRET` (Consumer Secret)
@@ -59,6 +59,21 @@ Configure these 4 OAuth 1.0a User Context secrets in **Repository Settings -> Se
 - Optional: `ETHERSCAN_API_KEY`, `POLYGON_RPC_URL`
 
 > **Cost & Algorithm Engineering:** Main posts intentionally omit all external URLs so X's ranking model grants full native-video dwell weight AND X API v2 charges the native media rate (`$0.015`/post) instead of the external-link surcharge (`$0.20`/post). The deep permalink (`https://iyildiz.me/glass/d/<id>`) is automatically posted 30 seconds later in **Self-Reply #2**.
+
+### Activating GitHub Actions
+
+Both workflows are parked in `bot/` (`bot/daily_glass.workflow.yml`, `bot/ci.workflow.yml`) because pushing files under `.github/workflows/` requires a token with the `workflow` scope. To activate them:
+
+```bash
+gh auth refresh -s workflow
+mkdir -p .github/workflows
+git mv bot/daily_glass.workflow.yml .github/workflows/daily_glass.yml
+git mv bot/ci.workflow.yml .github/workflows/ci.yml
+git commit -m "ci: activate CI and daily bot workflows" && git push
+```
+
+- `ci.yml` runs typecheck, `npm test`, and `next build` on every push to `main` and every PR.
+- `daily_glass.yml` runs the morning flagship (13:30 UTC: scan -> receipts -> render -> publish) and the evening receipts pass (22:30 UTC: receipts only, no post). Runs are serialized, and `bot/state/` is always committed back so the 7-day dedup ledger survives failed steps.
 
 ---
 

@@ -15,6 +15,12 @@ let diskAvailable: boolean | null = null;
 
 function ensureDiskDir(): boolean {
   if (diskAvailable !== null) return diskAvailable;
+  // GLASS_DISK_CACHE=0 keeps runs hermetic (tests): otherwise results cached on disk by an
+  // earlier run (TTL up to minutes) are served back and can mask regressions.
+  if (process.env.GLASS_DISK_CACHE === "0") {
+    diskAvailable = false;
+    return diskAvailable;
+  }
   try {
     fs.mkdirSync(DISK_CACHE_DIR, { recursive: true });
     diskAvailable = true;
@@ -81,6 +87,14 @@ export function setCached<T>(key: string, value: T, ttlMs: number, persistToDisk
   }
 }
 
+const inflight = new Map<string, Promise<unknown>>();
+
+/**
+ * Read-through cache with request coalescing: concurrent callers for the same key share
+ * one in-flight fetch instead of each hitting Polymarket / Polygon RPC / news APIs (a cold
+ * /api/radar fan-out runs ~10 audits, each with dozens of upstream calls).
+ * Failures are not cached, and the in-flight slot is released either way.
+ */
 export async function withCache<T>(
   key: string,
   ttlMs: number,
@@ -89,7 +103,17 @@ export async function withCache<T>(
 ): Promise<T> {
   const hit = getCached<T>(key);
   if (hit !== null) return hit;
-  const val = await fetcher();
-  setCached(key, val, ttlMs, persistToDisk);
-  return val;
+  const pending = inflight.get(key) as Promise<T> | undefined;
+  if (pending) return pending;
+  const p = (async () => {
+    try {
+      const val = await fetcher();
+      setCached(key, val, ttlMs, persistToDisk);
+      return val;
+    } finally {
+      inflight.delete(key);
+    }
+  })();
+  inflight.set(key, p);
+  return p;
 }

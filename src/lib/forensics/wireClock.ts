@@ -69,9 +69,24 @@ function decodeXmlEntities(s: string): string {
     .trim();
 }
 
-async function queryGoogleNewsRss(query: string): Promise<WireHeadline[]> {
+export interface WireWindow {
+  startMs: number;
+  endMs: number;
+}
+
+function ymd(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+function gdeltStamp(ms: number): string {
+  return new Date(ms).toISOString().replace(/[-:T]/g, "").slice(0, 14);
+}
+
+async function queryGoogleNewsRss(query: string, win: WireWindow): Promise<WireHeadline[]> {
   try {
-    const url = `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=en-US&gl=US&ceid=US:en`;
+    // after:/before: are day-granular and exclusive on "before"; pad by a day on each side
+    const q = `${query} after:${ymd(win.startMs - 86_400_000)} before:${ymd(win.endMs + 86_400_000)}`;
+    const url = `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-US&gl=US&ceid=US:en`;
     const res = await fetchWithTimeout(url, 2200);
     if (!res.ok) return [];
     const xml = await res.text();
@@ -104,9 +119,14 @@ async function queryGoogleNewsRss(query: string): Promise<WireHeadline[]> {
   }
 }
 
-async function queryGdeltDoc(query: string): Promise<WireHeadline[]> {
+async function queryGdeltDoc(query: string, win: WireWindow): Promise<WireHeadline[]> {
   try {
-    const url = `https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(query)}&mode=ArtList&maxrecords=12&format=json&sort=DateDesc`;
+    // Without an explicit window GDELT returns only the newest articles, so any entry older
+    // than the last few hours could never match. Ask for the audit window directly.
+    const url =
+      `https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(query)}` +
+      `&mode=ArtList&maxrecords=25&format=json&sort=DateAsc` +
+      `&startdatetime=${gdeltStamp(win.startMs)}&enddatetime=${gdeltStamp(win.endMs)}`;
     const res = await fetchWithTimeout(url, 2200);
     if (!res.ok) return [];
     const data = (await res.json()) as {
@@ -135,12 +155,96 @@ async function queryGdeltDoc(query: string): Promise<WireHeadline[]> {
   }
 }
 
+/**
+ * Word-start, case-insensitive keyword hit: "Iran" matches "Iranian" and "Iran's"
+ * but not "Tirana"; "Maduro" does not match inside an unrelated longer token.
+ */
+function keywordMatchers(keywords: string[]): RegExp[] {
+  return keywords.map(
+    (k) => new RegExp(`(^|[^a-z0-9])${k.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "i")
+  );
+}
+
+function countHits(title: string, matchers: RegExp[]): number {
+  return matchers.filter((re) => re.test(title)).length;
+}
+
+/**
+ * Pure wire-timing classifier over already-fetched headlines.
+ * - POST_WIRE: matching headline 0..4h BEFORE the first buy (latency arbitrage)
+ * - PRE_WIRE: first matching headline AFTER the first buy (within +6h)
+ * - BACKGROUND_CONTEXT: only older (4h..24h) matching coverage
+ */
+export function classifyWireTiming(
+  headlines: WireHeadline[],
+  keywords: string[],
+  firstBuyTsMs: number
+): WireClock {
+  const sorted = [...headlines].sort((a, b) => a.ts - b.ts);
+  const matchers = keywordMatchers(keywords);
+  const need = Math.min(2, matchers.length);
+
+  const winStart = firstBuyTsMs - 24 * 3600_000;
+  const winEnd = firstBuyTsMs + 6 * 3600_000;
+  const matched = sorted.filter(
+    (h) => h.ts >= winStart && h.ts <= winEnd && need > 0 && countHits(h.title, matchers) >= need
+  );
+
+  if (matched.length === 0) {
+    // Still return up to 3 closest relevant headlines for context without misflagging POST_WIRE
+    const contextOnly = sorted.filter((h) => countHits(h.title, matchers) > 0).slice(-3);
+    return {
+      wireTs: null,
+      wireUtc: null,
+      leadLagMinutes: null,
+      status: "NO_WIRE_MATCH",
+      headlines: contextOnly,
+    };
+  }
+
+  const preBuyBreaking = matched.filter(
+    (h) => h.ts <= firstBuyTsMs && firstBuyTsMs - h.ts <= 4 * 3600_000
+  );
+  if (preBuyBreaking.length > 0) {
+    const earliest = preBuyBreaking[0];
+    return {
+      wireTs: earliest.ts,
+      wireUtc: earliest.utc,
+      leadLagMinutes: Math.round((firstBuyTsMs - earliest.ts) / 60_000),
+      status: "POST_WIRE",
+      headlines: matched.slice(0, 5),
+    };
+  }
+
+  const postBuy = matched.filter((h) => h.ts > firstBuyTsMs);
+  if (postBuy.length > 0) {
+    const anchor = postBuy[0];
+    return {
+      wireTs: anchor.ts,
+      wireUtc: anchor.utc,
+      leadLagMinutes: Math.round((firstBuyTsMs - anchor.ts) / 60_000),
+      status: "PRE_WIRE",
+      headlines: matched.slice(0, 5),
+    };
+  }
+
+  // Older pre-buy coverage (> 4h before entry) is ongoing background context, not breaking-wire latency
+  const bgAnchor = matched[matched.length - 1];
+  return {
+    wireTs: bgAnchor.ts,
+    wireUtc: bgAnchor.utc,
+    leadLagMinutes: Math.round((firstBuyTsMs - bgAnchor.ts) / 60_000),
+    status: "BACKGROUND_CONTEXT",
+    headlines: matched.slice(0, 5),
+  };
+}
+
 export async function checkWireClock(
   question: string,
   firstBuyTsMs: number
 ): Promise<WireClock> {
   const keywords = extractQueryKeywords(question);
-  if (keywords.length === 0) {
+  if (keywords.length === 0 || !Number.isFinite(firstBuyTsMs)) {
     return {
       wireTs: null,
       wireUtc: null,
@@ -150,15 +254,20 @@ export async function checkWireClock(
     };
   }
   const query = keywords.slice(0, 4).join(" ");
-  const cacheKey = `wire:${query.toLowerCase()}`;
+  const win: WireWindow = {
+    startMs: firstBuyTsMs - 24 * 3600_000,
+    endMs: Math.min(Date.now(), firstBuyTsMs + 6 * 3600_000),
+  };
+  // Bucket by hour so nearby audits share a fetch but different entries get their own window
+  const cacheKey = `wire:${query.toLowerCase()}:${Math.floor(firstBuyTsMs / 3600_000)}`;
 
   const allHeadlines = await withCache<WireHeadline[]>(
     cacheKey,
     5 * 60_000,
     async () => {
       const [rss, gdelt] = await Promise.all([
-        queryGoogleNewsRss(query),
-        queryGdeltDoc(query),
+        queryGoogleNewsRss(query, win),
+        queryGdeltDoc(query, win),
       ]);
       const merged = [...rss, ...gdelt];
       const seen = new Set<string>();
@@ -176,69 +285,5 @@ export async function checkWireClock(
     true
   );
 
-  // Filter headlines inside [firstBuy - 24h, firstBuy + 6h]
-  const winStart = firstBuyTsMs - 24 * 3600_000;
-  const winEnd = firstBuyTsMs + 6 * 3600_000;
-  const keyLower = keywords.map((k) => k.toLowerCase());
-
-  const matched = allHeadlines.filter((h) => {
-    if (h.ts < winStart || h.ts > winEnd) return false;
-    const tLow = h.title.toLowerCase();
-    const hits = keyLower.filter((k) => tLow.includes(k)).length;
-    return hits >= Math.min(2, keyLower.length);
-  });
-
-  if (matched.length === 0) {
-    // Still return up to 3 closest relevant headlines for context without misflagging POST_WIRE
-    const contextOnly = allHeadlines
-      .filter((h) => keyLower.some((k) => h.title.toLowerCase().includes(k)))
-      .slice(-3);
-    return {
-      wireTs: null,
-      wireUtc: null,
-      leadLagMinutes: null,
-      status: "NO_WIRE_MATCH",
-      headlines: contextOnly,
-    };
-  }
-
-  // Breaking wire window: headline published 0..240m (4h) BEFORE firstBuy -> POST_WIRE latency arbitrage
-  const preBuyBreaking = matched.filter(
-    (h) => h.ts <= firstBuyTsMs && firstBuyTsMs - h.ts <= 4 * 3600_000
-  );
-  if (preBuyBreaking.length > 0) {
-    const earliest = preBuyBreaking[0];
-    const lagMinutes = Math.round((firstBuyTsMs - earliest.ts) / 60_000);
-    return {
-      wireTs: earliest.ts,
-      wireUtc: earliest.utc,
-      leadLagMinutes: lagMinutes,
-      status: "POST_WIRE",
-      headlines: matched.slice(0, 5),
-    };
-  }
-
-  // Headlines breaking AFTER firstBuy -> PRE_WIRE
-  const postBuy = matched.filter((h) => h.ts > firstBuyTsMs);
-  if (postBuy.length > 0) {
-    const anchor = postBuy[0];
-    const leadLagMinutes = Math.round((firstBuyTsMs - anchor.ts) / 60_000);
-    return {
-      wireTs: anchor.ts,
-      wireUtc: anchor.utc,
-      leadLagMinutes,
-      status: "PRE_WIRE",
-      headlines: matched.slice(0, 5),
-    };
-  }
-
-  // Older pre-buy coverage (> 4h before entry) is ongoing background context, not breaking-wire latency
-  const bgAnchor = matched[matched.length - 1];
-  return {
-    wireTs: bgAnchor.ts,
-    wireUtc: bgAnchor.utc,
-    leadLagMinutes: Math.round((firstBuyTsMs - bgAnchor.ts) / 60_000),
-    status: "BACKGROUND_CONTEXT",
-    headlines: matched.slice(0, 5),
-  };
+  return classifyWireTiming(allHeadlines, keywords, firstBuyTsMs);
 }

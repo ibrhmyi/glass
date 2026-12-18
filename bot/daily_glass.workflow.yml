@@ -20,6 +20,11 @@ on:
 permissions:
   contents: write
 
+# Never let a slow manual run and a scheduled run race on bot/state or the X ledger
+concurrency:
+  group: glass-daily-bot
+  cancel-in-progress: false
+
 jobs:
   daily-glass:
     runs-on: ubuntu-latest
@@ -45,15 +50,27 @@ jobs:
       - name: Build Glass web application
         run: npm run build
 
+      - name: Decide run kind
+        id: kind
+        run: |
+          # The 22:30 UTC cron is the evening receipts pass: it refreshes settlement
+          # state only and must not render or publish a second flagship post.
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "${{ github.event.schedule }}" = "30 22 * * *" ]; then
+            echo "flagship=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "flagship=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Run 24h non-sports scanner & resolution receipts check
         env:
           ETHERSCAN_API_KEY: ${{ secrets.ETHERSCAN_API_KEY }}
           POLYGON_RPC_URL: ${{ secrets.POLYGON_RPC_URL }}
         run: |
-          npm run bot:scan
+          if [ "${{ steps.kind.outputs.flagship }}" = "true" ]; then npm run bot:scan; fi
           npm run bot:receipts
 
       - name: Render 1080p 60fps MP4 & publish (or dry-run)
+        if: steps.kind.outputs.flagship == 'true'
         env:
           X_API_KEY: ${{ secrets.X_API_KEY }}
           X_API_SECRET: ${{ secrets.X_API_SECRET }}
@@ -61,7 +78,9 @@ jobs:
           X_ACCESS_SECRET: ${{ secrets.X_ACCESS_SECRET }}
           NEXT_PUBLIC_SITE_ORIGIN: https://iyildiz.me
         run: |
-          MODE="${{ github.event.inputs.mode || (secrets.X_API_KEY != '' && 'post' || 'dry-run') }}"
+          # Live posting needs BOTH the X secrets and the repo variable GLASS_BOT_LIVE=true,
+          # so adding credentials alone never starts posting on a schedule by surprise.
+          MODE="${{ github.event.inputs.mode || ((vars.GLASS_BOT_LIVE == 'true' && secrets.X_API_KEY != '') && 'post' || 'dry-run') }}"
           npm run bot:render
           if [ "$MODE" = "post" ]; then
             npm run bot:publish -- --post --reply-delay-sec 30
@@ -70,16 +89,29 @@ jobs:
           fi
 
       - name: Upload daily rendered artifacts
+        if: steps.kind.outputs.flagship == 'true'
         uses: actions/upload-artifact@v4
         with:
+          if-no-files-found: warn
           name: glass-daily-package-${{ github.run_id }}
           path: bot/out/
           retention-days: 14
 
       - name: Persist tracked positions & posted ledger
+        # Always persist: if a live post succeeded but a later step failed, losing the
+        # ledger entry would make tomorrow's run post the same dossier again.
+        if: always()
         run: |
           git config user.name "glass-bot[bot]"
           git config user.email "glass-bot@users.noreply.github.com"
-          git add bot/state/
-          git diff --cached --quiet || git commit -m "chore(bot): update tracked positions and posted ledger"
-          git push
+          # Only the small state files: full dossiers (~30 KB each, up to ~18 per scan) are
+          # rebuilt on demand and would bloat git history by ~1 MB/day if committed.
+          git add bot/state/*.json
+          git diff --cached --quiet && exit 0
+          git commit -m "chore(bot): update tracked positions and posted ledger [skip ci]"
+          # main may have moved during the run; rebase the state-only commit before pushing
+          for i in 1 2 3; do
+            git pull --rebase -X theirs origin "${GITHUB_REF_NAME}" && git push && exit 0
+            sleep 5
+          done
+          exit 1

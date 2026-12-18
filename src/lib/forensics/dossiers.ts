@@ -84,10 +84,35 @@ export function loadTrackedPositions(): RadarEntry[] {
   }
 }
 
+/**
+ * Keeps tracked_positions.json bounded: the receipts pass re-queries Gamma for every
+ * unresolved entry, so an ever-growing file makes each daily run slower until it times out.
+ * - resolved receipts are kept for `resolvedDays` after their last scan (dedup/history)
+ * - unresolved positions are dropped `openDays` after their last scan
+ * - at most `maxEntries`, newest scans first
+ */
+export function pruneTrackedPositions(
+  entries: RadarEntry[],
+  nowMs: number = Date.now(),
+  opts: { resolvedDays?: number; openDays?: number; maxEntries?: number } = {}
+): RadarEntry[] {
+  const resolvedMs = (opts.resolvedDays ?? 14) * 86_400_000;
+  const openMs = (opts.openDays ?? 120) * 86_400_000;
+  const maxEntries = opts.maxEntries ?? 400;
+  return entries
+    .filter((e) => {
+      const t = Date.parse(e.scannedAtUtc);
+      if (!Number.isFinite(t)) return !e.resolved;
+      return nowMs - t <= (e.resolved ? resolvedMs : openMs);
+    })
+    .sort((a, b) => (Date.parse(b.scannedAtUtc) || 0) - (Date.parse(a.scannedAtUtc) || 0))
+    .slice(0, maxEntries);
+}
+
 export function saveTrackedPositions(entries: RadarEntry[]): void {
   try {
     fs.mkdirSync(path.dirname(TRACKED_PATH), { recursive: true });
-    fs.writeFileSync(TRACKED_PATH, JSON.stringify(entries, null, 2), "utf-8");
+    fs.writeFileSync(TRACKED_PATH, JSON.stringify(pruneTrackedPositions(entries), null, 2), "utf-8");
   } catch {
     // Graceful no-op on read-only serverless environments
   }
