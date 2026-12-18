@@ -15,6 +15,10 @@ test("Hygiene: politics/tech/crypto markets that mention team-name words stay CL
     "Will Russia expand its nuclear arsenal in 2026?",
     "Will Chelsea Clinton run for Congress?",
     "Will the Fed cut rates in March?",
+    "Will tech giants beat Q3 earnings estimates?",
+    "Will Senators reach a deal in conference committee?",
+    "Will the Cardinals elect a pope before the conclave series ends?",
+    "Will bears win the S&P 500 this season?",
   ]) {
     assert.equal(classifyMarketHygiene(q, "politics"), "CLEAN", q);
   }

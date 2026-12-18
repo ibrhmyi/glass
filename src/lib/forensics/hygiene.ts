@@ -17,7 +17,10 @@ const SPORTS_PATTERNS: RegExp[] = [
 // "launch 200 rockets", "Avalanche (AVAX)", "nuclear arsenal", "Jazz Pharmaceuticals").
 // They only count as sports when the question also has a match/competition cue.
 const AMBIGUOUS_TEAM_RE =
-  /\b(heat|magic|thunder|kings|jazz|suns|nets|bulls|hawks|rockets|spurs|bucks|hornets|wizards|blazers|bills|lions|eagles|chiefs|ravens|cowboys|giants|jets|saints|titans|chargers|raiders|cardinals|falcons|dolphins|patriots|texans|colts|jaguars|browns|vikings|bears|mets|braves|cubs|rangers|flames|sabres|panthers|avalanche|lightning|capitals|senators|islanders|devils|predators|stars|arsenal|chelsea|liverpool|barcelona|newcastle|everton|tottenham)\b/i;
+  // Only nicknames the original filter already matched; generic words such as "giants",
+  // "stars", "senators", "cardinals" or "bears" would add new false positives
+  // ("tech giants beat estimates", "senators in conference").
+  /\b(heat|magic|thunder|kings|jazz|suns|nets|bulls|hawks|rockets|spurs|bucks|hornets|wizards|blazers|bills|lions|eagles|chiefs|ravens|cowboys|mets|braves|cubs|rangers|flames|sabres|panthers|avalanche|arsenal|chelsea|liverpool|barcelona|newcastle|tottenham)\b/i;
 const SPORTS_CONTEXT_RE =
   /\b(vs\.?|versus|beat|beats|defeat|defeats|game \d|game|match|matchup|series|season|championship|playoffs?|finals?|cup|bowl|league|conference|division|mvp|draft|coach|seed|tournament|qualify|relegated|relegation|promoted|win on|win the (nba|nfl|nhl|mlb|title|pennant|division|conference))\b/i;
 
