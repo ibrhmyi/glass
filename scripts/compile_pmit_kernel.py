@@ -18,6 +18,8 @@ import json
 import math
 import os
 import random
+import shutil
+import tempfile
 import statistics
 import sys
 from typing import Any
@@ -147,7 +149,29 @@ def compute_age_days(profile_utc: str | None, first_buy_utc: str | None) -> floa
 
 
 def main() -> None:
+    """Compile into a staging dir, then publish all artifacts together.
+
+    The four outputs are written at different points of a long run; writing them straight into
+    public/data meant a crash midway (missing CSV, bad row) left new and old artifacts mixed,
+    which the app would then serve as one inconsistent PMIT snapshot.
+    """
+    if not os.path.isdir(PMIT_DATA_DIR):
+        sys.exit(
+            f"[compile_pmit_kernel] PMIT data dir not found: {PMIT_DATA_DIR}\n"
+            "Set PMIT_DATA_DIR to the PMIT release 'data' directory (cases.csv, episodes.csv, ...)."
+        )
     os.makedirs(OUT_DIR, exist_ok=True)
+    stage = tempfile.mkdtemp(prefix=".pmit-stage-", dir=OUT_DIR)
+    try:
+        _compile(stage)
+        for name in sorted(os.listdir(stage)):
+            os.replace(os.path.join(stage, name), os.path.join(OUT_DIR, name))
+        print(f"[compile_pmit_kernel] Published {len(os.listdir(OUT_DIR))} artifacts to {OUT_DIR}")
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+
+
+def _compile(stage: str) -> None:
     rng = random.Random(42)
 
     print(f"[compile_pmit_kernel] Reading PMIT v2.0.0 tables from {PMIT_DATA_DIR}...")
@@ -623,7 +647,7 @@ def main() -> None:
         "knn_index": knn_records,
     }
 
-    kernel_path = os.path.join(OUT_DIR, "pmit_kernel.json")
+    kernel_path = os.path.join(stage, "pmit_kernel.json")
     with open(kernel_path, "w", encoding="utf-8") as f:
         json.dump(kernel, f, separators=(",", ":"))
     print(f"[compile_pmit_kernel] Wrote {kernel_path} ({os.path.getsize(kernel_path) / 1024:.1f} KB)")
@@ -703,7 +727,7 @@ def main() -> None:
         "points": cloud_points,
     }
 
-    cloud_path = os.path.join(OUT_DIR, "pmit_cloud.json")
+    cloud_path = os.path.join(stage, "pmit_cloud.json")
     with open(cloud_path, "w", encoding="utf-8") as f:
         json.dump(cloud, f, separators=(",", ":"))
     print(
@@ -1409,7 +1433,7 @@ def main() -> None:
         }
     )
 
-    replays_path = os.path.join(OUT_DIR, "pmit_replays.json")
+    replays_path = os.path.join(stage, "pmit_replays.json")
     with open(replays_path, "w", encoding="utf-8") as f:
         json.dump({"replays": replays}, f, separators=(",", ":"))
     print(
@@ -1440,7 +1464,7 @@ def main() -> None:
             }
         )
 
-    known_path = os.path.join(OUT_DIR, "pmit_known_wallets.json")
+    known_path = os.path.join(stage, "pmit_known_wallets.json")
     with open(known_path, "w", encoding="utf-8") as f:
         json.dump(known_map, f, separators=(",", ":"))
     print(
