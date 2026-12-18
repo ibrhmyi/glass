@@ -30,7 +30,8 @@ function startLocalNextServer(port: number): ChildProcess {
   const nextBin = path.join(process.cwd(), "node_modules", ".bin", "next");
   const child = spawn(nextBin, ["start", "-p", String(port), "-H", "127.0.0.1"], {
     cwd: process.cwd(),
-    stdio: "pipe",
+    // Never leave stdout/stderr as unread pipes: a full pipe buffer blocks the server
+    stdio: ["ignore", "ignore", "inherit"],
     env: { ...process.env },
   });
   return child;
@@ -64,16 +65,26 @@ export async function renderDossierMedia(params: {
   const card4x5Path = path.join(params.outDir, "card_4x5.png");
 
   let serverProc: ChildProcess | null = null;
+  let ff: ChildProcess | null = null;
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | null = null;
   let origin = params.serverBaseUrl;
-  if (!origin) {
-    const port = 3457;
-    origin = `http://127.0.0.1:${port}`;
-    serverProc = startLocalNextServer(port);
-    await waitForServer(`${origin}${BASE_PATH || ""}`);
-  }
-
-  const browser = await chromium.launch({ headless: true });
+  // Everything after spawning the server sits inside try/finally: a failed startup or
+  // Chromium launch previously left `next start` running, so the CI job never exited.
   try {
+    if (!origin) {
+      const port = 3457;
+      origin = `http://127.0.0.1:${port}`;
+      serverProc = startLocalNextServer(port);
+      const proc = serverProc;
+      await Promise.race([
+        waitForServer(`${origin}${BASE_PATH || ""}`),
+        new Promise<never>((_, rej) =>
+          proc.once("exit", (code) => rej(new Error(`Glass render server exited early (code ${code})`)))
+        ),
+      ]);
+    }
+
+    browser = await chromium.launch({ headless: true });
     const page = await browser.newPage({
       viewport: { width: 1920, height: 1080 },
       deviceScaleFactor: 1,
@@ -101,7 +112,7 @@ export async function renderDossierMedia(params: {
     saveCanvasDataUrl(png4x5, card4x5Path);
 
     // 2. Stream 720 deterministic 1920x1080 frames straight into ffmpeg H.264 encoder
-    const ff = spawn(
+    const ffProc = spawn(
       "ffmpeg",
       [
         "-y",
@@ -133,21 +144,30 @@ export async function renderDossierMedia(params: {
         String(fps),
         videoPath,
       ],
-      { stdio: ["pipe", "pipe", "pipe"] }
+      { stdio: ["pipe", "ignore", "pipe"] }
     );
+    ff = ffProc;
 
     let ffErr = "";
-    ff.stderr.on("data", (chunk: Buffer) => {
-      ffErr += chunk.toString();
+    ffProc.stderr.on("data", (chunk: Buffer) => {
+      ffErr = (ffErr + chunk.toString()).slice(-4000);
     });
+    // If ffmpeg dies, writes raise EPIPE on stdin; surface it via ffDone instead of crashing
+    ffProc.stdin.on("error", () => {});
 
+    let ffExited = false;
     const ffDone = new Promise<void>((resolve, reject) => {
-      ff.on("error", reject);
-      ff.on("close", (code) => {
+      ffProc.on("error", (err) => {
+        ffExited = true;
+        reject(new Error(`ffmpeg failed to start (is it installed?): ${err.message}`));
+      });
+      ffProc.on("close", (code) => {
+        ffExited = true;
         if (code === 0) resolve();
         else reject(new Error(`ffmpeg exited with code ${code}: ${ffErr.slice(-500)}`));
       });
     });
+    ffDone.catch(() => {}); // observed below; avoid unhandled rejection while frames render
 
     for (let f = 0; f < totalFrames; f++) {
       const progress01 = f / (totalFrames - 1);
@@ -158,13 +178,15 @@ export async function renderDossierMedia(params: {
         return url.slice(url.indexOf(",") + 1);
       }, progress01);
 
+      if (ffExited) await ffDone; // throws ffmpeg's real error instead of hanging
       const buf = Buffer.from(b64, "base64");
-      if (!ff.stdin.write(buf)) {
-        await new Promise<void>((res) => ff.stdin.once("drain", res));
+      if (!ffProc.stdin.write(buf)) {
+        // Wait for drain, but bail out if ffmpeg exits meanwhile (drain would never fire)
+        await Promise.race([new Promise<void>((res) => ffProc.stdin.once("drain", res)), ffDone]);
       }
     }
 
-    ff.stdin.end();
+    ffProc.stdin.end();
     await ffDone;
 
     return {
@@ -175,8 +197,9 @@ export async function renderDossierMedia(params: {
       durationSec,
     };
   } finally {
-    await browser.close();
-    if (serverProc) {
+    if (ff && ff.exitCode === null) ff.kill("SIGKILL");
+    if (browser) await browser.close().catch(() => {});
+    if (serverProc && serverProc.exitCode === null) {
       serverProc.kill("SIGTERM");
     }
   }
